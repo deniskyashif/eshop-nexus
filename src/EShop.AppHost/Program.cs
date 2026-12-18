@@ -3,28 +3,28 @@ using Aspire.Hosting.ApplicationModel;
 var builder = DistributedApplication.CreateBuilder(args);
 var database = builder.AddPostgres("eshop-nexus-db").AddDatabase("eshop");
 
-IResourceBuilder<ProjectResource> Service<T>(string name, int port) where T : IProjectMetadata, new() =>
-    builder.AddProject<T>(name, launchProfileName: null)
+IResourceBuilder<Aspire.Hosting.Dotnet.DotnetProjectResource> Service(string name, string project, int port) =>
+    builder.AddDotnetProject(name, $"../{project}/{project}.csproj")
         .WithHttpEndpoint(port: port, isProxied: false, name: "demo")
         .WithEnvironment("Urls", "http://localhost:" + port)
         .WithEnvironment("Demo__Auth", builder.Configuration["Demo:Auth"] ?? "Development")
         .WithHttpHealthCheck("/health", endpointName: "demo");
 
-var inventory = Service<Projects.EShop_Inventory>("inventory", 5101)
+var inventory = Service("inventory", "EShop_Inventory", 5101)
     .WithReference(database)
     .WaitFor(database);
-var fulfillment = Service<Projects.EShop_Fulfillment>("fulfillment", 5104)
+var fulfillment = Service("fulfillment", "EShop_Fulfillment", 5104)
     .WithEnvironment("HoldSeconds", builder.Configuration["Demo:HoldSeconds"] ?? "1800")
     .WithReference(database)
     .WaitFor(inventory);
-var customer = Service<Projects.EShop_Customer>("customer", 5103)
+var customer = Service("customer", "EShop_Customer", 5103)
     .WithReference(database)
     .WaitFor(database);
-var orders = Service<Projects.EShop_Orders>("orders", 5102)
+var orders = Service("orders", "EShop_Orders", 5102)
     .WithReference(database)
     .WaitFor(fulfillment);
 
-var agent = Service<Projects.EShop_Orchestrator>("agent", 5100)
+var agent = Service("agent", "EShop_Orchestrator", 5100)
     .WithEnvironment("Llm__Backend", builder.Configuration["Llm:Backend"] ?? "Ollama")
     .WithEnvironment("Agent__Skills", "Skills")
     .WithEnvironment("Guide__Enabled", "false")

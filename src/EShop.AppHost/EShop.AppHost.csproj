@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/17.0.1">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -6,12 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.1" />
     <PackageReference Include="Aspire.Hosting.JavaScript" Version="17.0.1" />
-    <ProjectReference Include="../EShop.Customer/EShop.Customer.csproj" />
-    <ProjectReference Include="../EShop.Orders/EShop.Orders.csproj" />
-    <ProjectReference Include="../EShop.Inventory/EShop.Inventory.csproj" />
-    <ProjectReference Include="../EShop.Fulfillment/EShop.Fulfillment.csproj" />
-    <ProjectReference Include="../EShop.Orchestrator/EShop.Orchestrator.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,12 @@
+<Project>
+  <ItemGroup>
+    <ProjectReference Include="../EShop.ServiceDefaults/EShop.ServiceDefaults.csproj" />
+    <ProjectReference Include="../EShop.Contracts/EShop.Contracts.csproj" />
+    <PackageReference Include="NServiceBus.Transport.PostgreSql" Version="9.3.0" />
+    <PackageReference Include="NServiceBus.Persistence.Sql" Version="9.1.1" />
+    <PackageReference Include="NServiceBus.Persistence.Sql.TransactionalSession" Version="9.1.1" />
+    <PackageReference Include="NServiceBus.Extensions.Hosting" Version="4.1.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <Compile Include="../Shared/Endpoint.cs" Link="Endpoint.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,50 @@
+@if (live()) {
+  <div class="timeline live glass">
+    <div class="head"><span class="spinner" aria-hidden="true"></span> Working…</div>
+    <ng-container *ngTemplateOutlet="list" />
+  </div>
+} @else {
+  <details class="timeline">
+    <summary>
+      <svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"
+        aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      {{ toolSteps() || steps().length }} {{ (toolSteps() || steps().length) === 1 ? 'step' : 'steps' }}
+      @if (servers().length) { <span class="via">· {{ servers().join(', ') }}</span> }
+    </summary>
+    <ng-container *ngTemplateOutlet="list" />
+  </details>
+}
+
+<ng-template #list>
+  <ol>
+    @for (s of steps(); track $index) {
+      <li [class]="s.status">
+        <span class="mark" aria-hidden="true">
+          @switch (s.status) {
+            @case ('ok') { ✓ }
+            @case ('failed') { ✕ }
+            @case ('paused') { ❚❚ }
+            @case ('running') { <span class="spinner"></span> }
+            @default { • }
+          }
+        </span>
+        <div class="body">
+          @if (s.status === 'info') {
+            <span class="info">{{ s.tool }}</span>
+          } @else {
+            <div class="title">
+              @if (s.server) { <span class="server">{{ s.server }}</span> }
+              <span class="tool" [title]="s.tool">{{ humanize(s.tool) }}</span>
+              @if (s.status === 'paused') { <span class="tag">paused</span> }
+              @if (s.status === 'failed') { <span class="tag bad">failed</span> }
+            </div>
+            @if (s.args) { <code class="args">{{ s.args }}</code> }
+            @if (s.children.length) {
+              <ul>@for (c of s.children; track $index) { <li>{{ c }}</li> }</ul>
+            }
+          }
+        </div>
+      </li>
+    }
+  </ol>
+</ng-template>

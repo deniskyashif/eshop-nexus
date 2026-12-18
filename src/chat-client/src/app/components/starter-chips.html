@@ -1,0 +1,31 @@
+<section class="welcome">
+  <div class="orb" aria-hidden="true"></div>
+  <h2>
+    @if (userName(); as name) { Hi {{ name }}, what can I help with? }
+    @else { What can I help with? }
+  </h2>
+  <p>Ask about orders, inventory or customers. Type <kbd>/</kbd> for commands.</p>
+  <div class="chips">
+    @for (s of starters(); track s.label) {
+      <button type="button" class="starter" (click)="pick.emit(s)">
+        <span class="icon" aria-hidden="true">{{ s.icon }}</span>
+        <span>{{ s.label }}</span>
+        @if (!s.send) { <span class="edit" title="Opens in the input for you to complete">✎</span> }
+      </button>
+    } @empty {
+      <p class="none">No tools are available for your roles yet.</p>
+    }
+  </div>
+  @if (learn().length) {
+    <p class="learn-title">Learn how this PoC works <span>· or type <kbd>/explain</kbd></span></p>
+    <div class="chips learn">
+      @for (s of learn(); track s.label) {
+        <button type="button" class="starter" (click)="pick.emit(s)">
+          <span class="icon" aria-hidden="true">{{ s.icon }}</span>
+          <span>{{ s.label }}</span>
+          @if (!s.send) { <span class="edit" title="Opens in the input for you to complete">✎</span> }
+        </button>
+      }
+    </div>
+  }
+</section>

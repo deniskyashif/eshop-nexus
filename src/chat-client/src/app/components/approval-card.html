@@ -1,0 +1,87 @@
+@let m = message();
+@let t = tool();
+
+@if (m.role === 'approval' && m.approval; as a) {
+  <div class="card approval glass" [class.decided]="a.decided">
+    <div class="head">
+      <span class="badge warn" aria-hidden="true">!</span>
+      <div>
+        <div class="kicker">Approval required</div>
+        <div class="title">
+          @if (t.server) { <span class="server">{{ t.server }}</span> }
+          <span [title]="t.raw">{{ t.label }}</span>
+        </div>
+      </div>
+      @if (a.decided) { <span class="state">Decided</span> }
+    </div>
+    @if (a.arguments.length) {
+      <dl>
+        @for (arg of a.arguments; track arg[0]) {
+          <dt>{{ arg[0] }}</dt><dd>{{ formatArg(arg[1]) }}</dd>
+        }
+      </dl>
+    }
+    @if (!a.decided) {
+      <p class="note">Nothing changes until you approve.</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" (click)="decide.emit({ approval: a, approved: true })"
+          [disabled]="busy()">Approve</button>
+        <button type="button" class="btn btn-ghost" (click)="decide.emit({ approval: a, approved: false })"
+          [disabled]="busy()">Reject</button>
+      </div>
+    }
+  </div>
+} @else if (m.role === 'input' && m.input; as q) {
+  <div class="card input glass" [class.decided]="q.decided">
+    <div class="head">
+      <span class="badge info" aria-hidden="true">?</span>
+      <div>
+        <div class="kicker">Input required</div>
+        <div class="title">
+          @if (t.server) { <span class="server">{{ t.server }}</span> }
+          <span [title]="t.raw">{{ t.label }}</span>
+        </div>
+      </div>
+      @if (q.decided) { <span class="state">Answered</span> }
+    </div>
+    @if (q.error) { <div class="error">{{ q.error }}</div> }
+    <p class="question">{{ q.question }}</p>
+    @if (!q.decided) {
+      @if (q.options.length) {
+        <div class="options">
+          @for (o of q.options; track o) {
+            <button type="button" class="option" (click)="answer.emit({ input: q, value: o })"
+              [disabled]="busy()">{{ o }}</button>
+          }
+        </div>
+      }
+      <div class="free">
+        <input class="field" [name]="'answer-' + q.requestId" [(ngModel)]="q.value" [placeholder]="q.field"
+          (keydown.enter)="answer.emit({ input: q, value: q.value })" [disabled]="busy()" />
+        <button type="button" class="btn btn-primary" (click)="answer.emit({ input: q, value: q.value })"
+          [disabled]="busy() || !q.value.trim()">Answer</button>
+      </div>
+    }
+  </div>
+} @else {
+  <div class="card forbidden glass">
+    <div class="head">
+      <span class="badge bad" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      </span>
+      <div>
+        <div class="kicker">Permission denied</div>
+        @if (t.label) {
+          <div class="title">
+            @if (t.server) { <span class="server">{{ t.server }}</span> }
+            <span [title]="t.raw">{{ t.label }}</span>
+          </div>
+        }
+      </div>
+    </div>
+    <p class="question">{{ m.text }}</p>
+  </div>
+}

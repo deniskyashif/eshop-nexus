@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="EShop.AppHost/EShop.AppHost.csproj" />
+  <Project Path="EShop.Contracts/EShop.Contracts.csproj" />
+  <Project Path="EShop.ServiceDefaults/EShop.ServiceDefaults.csproj" />
+  <Project Path="EShop.Fulfillment/EShop.Fulfillment.csproj" />
+  <Project Path="EShop.Customer/EShop.Customer.csproj" />
+  <Project Path="EShop.Inventory/EShop.Inventory.csproj" />
+  <Project Path="EShop.Orchestrator/EShop.Orchestrator.csproj" />
+  <Project Path="EShop.Orders/EShop.Orders.csproj" />
+</Solution>

@@ -1,0 +1,119 @@
+<div class="app glass">
+  <app-status-header
+    [info]="info()"
+    [online]="online()"
+    [userName]="auth.user()?.name ?? null"
+    [roles]="userRoles()"
+    [busy]="busy()"
+    [signedIn]="auth.ready"
+    (toggleTools)="showTools.set(!showTools())"
+    (newChat)="newChat()"
+    (signOut)="signOut()" />
+
+  @if (!auth.ready) {
+    <section class="signin">
+      <div class="orb" aria-hidden="true"></div>
+      @if (auth.config()?.mode === 'Development') {
+        <h2>Sign in as a demo user</h2>
+        <p class="hint">Development auth: tokens are issued locally. Each user has different app roles.</p>
+        <div class="users">
+          @for (u of auth.config()?.users ?? []; track u.id) {
+            <button type="button" class="user-card" (click)="signIn(u.id)">
+              <span class="avatar" aria-hidden="true">{{ initials(u.name) }}</span>
+              <span class="user-info">
+                <strong>{{ u.name }}</strong>
+                <span class="roles">@for (r of u.roles; track r) { <span class="chip">{{ r }}</span> }</span>
+              </span>
+            </button>
+          }
+        </div>
+      } @else {
+        <h2>Sign in</h2>
+        <p class="hint">Sign in with your Microsoft Entra ID account.</p>
+        <button type="button" class="btn btn-primary" (click)="signIn()">Sign in with Microsoft</button>
+      }
+      @if (signInError(); as err) { <p class="bad">{{ err }}</p> }
+    </section>
+  } @else {
+  <main #scroller>
+    @if (hasInbox()) {
+      <app-work-inbox (investigate)="fillDraft($event)" />
+    }
+    @if (messages().length === 0 && !busy()) {
+      <app-starter-chips [servers]="info()?.servers" [userName]="auth.user()?.name ?? null" (pick)="pickStarter($event)" />
+    }
+    @for (m of messages(); track $index) {
+      @if (m.steps?.length) {
+        <app-step-timeline [lines]="m.steps!" />
+      }
+      @if (m.role === 'approval' || m.role === 'input' || m.role === 'forbidden') {
+        <app-approval-card
+          [message]="m"
+          [busy]="busy()"
+          (decide)="decide($event.approval, $event.approved)"
+          (answer)="answer($event.input, $event.value)" />
+      } @else if (m.role === 'assistant') {
+        <div class="reply">
+          <div class="msg assistant md"><app-markdown-view [text]="m.text" /></div>
+          <div class="feedback" [class.done]="m.feedback?.sent">
+            @if (m.feedback?.sent) {
+              <span class="active"><ng-container *ngTemplateOutlet="thumb; context: { down: m.feedback!.rating === 'down' }" /></span>
+              <span>Thanks for the feedback</span>
+            } @else if (m.feedback?.editing) {
+              <input class="field" [name]="'fb-' + $index" [(ngModel)]="m.feedback!.comment" placeholder="What went wrong? (optional)"
+                (keydown.enter)="submitFeedback(m)" (keydown.escape)="submitFeedback(m, true)" autofocus />
+              <button type="button" (click)="submitFeedback(m)">Send</button>
+            } @else {
+              <button type="button" title="Helpful" aria-label="Helpful" (click)="rate(m, 'up')"><ng-container *ngTemplateOutlet="thumb; context: { down: false }" /></button>
+              <button type="button" title="Not helpful" aria-label="Not helpful" (click)="rate(m, 'down')"><ng-container *ngTemplateOutlet="thumb; context: { down: true }" /></button>
+            }
+          </div>
+        </div>
+      } @else {
+        <div class="msg" [class]="m.role">{{ m.text }}</div>
+      }
+    }
+    @if (busy()) {
+      @if (progress().length === 0) {
+        <div class="msg assistant typing" aria-label="Thinking"><span></span><span></span><span></span></div>
+      } @else {
+        <app-step-timeline [lines]="progress()" [live]="true" />
+      }
+    }
+  </main>
+
+  <form (ngSubmit)="send()">
+    @if (slashQuery() !== null) {
+      <app-slash-menu
+        [commands]="slashCommands()"
+        [active]="slashIndex()"
+        (pick)="runCommand($event)"
+        (hover)="slashIndex.set($event)" />
+    }
+    <div class="composer glass">
+      <textarea #composer name="draft" rows="1" [(ngModel)]="draft" (ngModelChange)="onDraftChange($event)"
+        placeholder="Ask about orders, stock or customers…  ( / for commands )"
+        (keydown)="onKey($event)" (blur)="slashQuery.set(null)" [disabled]="busy()"></textarea>
+      <button type="submit" class="btn btn-primary send" [disabled]="busy() || !draft.trim()" aria-label="Send">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+        </svg>
+      </button>
+    </div>
+    <div class="hint-line">Enter to send · Shift+Enter for a new line</div>
+  </form>
+  }
+</div>
+
+@if (showTools() && auth.ready) {
+  <app-tools-drawer [info]="info()" (close)="showTools.set(false)" (use)="useTool($event)" />
+}
+
+<ng-template #thumb let-down="down">
+  <svg class="thumb" [class.down]="down" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M7 10v12" />
+    <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+  </svg>
+</ng-template>

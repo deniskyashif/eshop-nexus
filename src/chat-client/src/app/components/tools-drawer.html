@@ -1,0 +1,35 @@
+<div class="backdrop" (click)="close.emit()"></div>
+<aside class="drawer glass" role="dialog" aria-modal="true" aria-label="Available tools">
+  <div class="top">
+    <div>
+      <h2>Capabilities</h2>
+      <p>{{ total() }} tools available to you. Click a tool to draft a request.</p>
+    </div>
+    <button type="button" class="btn btn-ghost close" (click)="close.emit()" aria-label="Close">✕</button>
+  </div>
+  <div class="content">
+    @for (g of groups(); track g.name) {
+      <section>
+        <div class="group-head">
+          <h3>{{ g.name }}</h3>
+          <span class="count">{{ g.tools.length }}</span>
+        </div>
+        @if (g.roles.length) {
+          <div class="roles">@for (r of g.roles; track r) { <span class="chip">{{ r }}</span> }</div>
+        }
+        <div class="grid">
+          @for (t of g.tools; track t.tool) {
+            <button type="button" class="tool" (click)="use.emit(t.tool)" [title]="'Use ' + t.tool">
+              <span class="name">{{ t.label }}</span>
+              <code>{{ t.tool }}</code>
+            </button>
+          } @empty {
+            <p class="none">No tools available on this server for your roles.</p>
+          }
+        </div>
+      </section>
+    } @empty {
+      <p class="none">Tool information is not loaded yet.</p>
+    }
+  </div>
+</aside>

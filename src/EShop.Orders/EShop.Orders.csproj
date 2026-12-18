@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>01694b93-123f-4223-9a3b-23fb2e32c554</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.2" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.79.2" />
+    <Compile Include="../Shared/DomainError.cs" Link="DomainError.cs" />
+    <Compile Include="../Shared/EShopAuth.cs" Link="EShopAuth.cs" />
+    <Compile Include="../Shared/McpRoleAuthorization.cs" Link="McpRoleAuthorization.cs" />
+  </ItemGroup>
+
+  <Import Project="../Shared/Endpoint.props" />
+</Project>

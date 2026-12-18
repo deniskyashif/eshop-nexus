@@ -1,0 +1,12 @@
+<div class="menu glass" role="listbox" aria-label="Commands">
+  @for (c of commands(); track c.name; let i = $index) {
+    <button type="button" role="option" class="item" [class.active]="i === active()" [attr.aria-selected]="i === active()"
+      (mousedown)="$event.preventDefault()" (click)="pick.emit(c)" (mouseenter)="hover.emit(i)">
+      <code>/{{ c.name }}</code>
+      <span>{{ c.hint }}</span>
+    </button>
+  } @empty {
+    <div class="none">No matching commands</div>
+  }
+  <div class="foot">↑↓ navigate · Enter select · Esc close</div>
+</div>

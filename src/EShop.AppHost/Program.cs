@@ -10,22 +10,22 @@ IResourceBuilder<Aspire.Hosting.Dotnet.DotnetProjectResource> Service(string nam
         .WithEnvironment("Demo__Auth", builder.Configuration["Demo:Auth"] ?? "Development")
         .WithHttpHealthCheck("/health", endpointName: "demo");
 
-var inventory = Service("inventory", "EShop_Inventory", 5101)
+var inventory = Service("inventory", "EShop.Inventory", 5101)
     .WithReference(database)
     .WaitFor(database);
-var fulfillment = Service("fulfillment", "EShop_Fulfillment", 5104)
+var fulfillment = Service("fulfillment", "EShop.Fulfillment", 5104)
     .WithEnvironment("HoldSeconds", builder.Configuration["Demo:HoldSeconds"] ?? "1800")
     .WithReference(database)
     .WaitFor(inventory);
-var customer = Service("customer", "EShop_Customer", 5103)
+var customer = Service("customer", "EShop.Customer", 5103)
     .WithReference(database)
     .WaitFor(database);
-var orders = Service("orders", "EShop_Orders", 5102)
+var orders = Service("orders", "EShop.Orders", 5102)
     .WithReference(database)
     .WaitFor(fulfillment);
 
-var agent = Service("agent", "EShop_Orchestrator", 5100)
-    .WithEnvironment("Llm__Backend", builder.Configuration["Llm:Backend"] ?? "Ollama")
+var agent = Service("agent", "EShop.Orchestrator", 5100)
+    .WithEnvironment("Llm__Backend", builder.Configuration["Llm:Backend"] ?? "Azure")
     .WithEnvironment("Agent__Skills", "Skills")
     .WithEnvironment("Guide__Enabled", "false")
     .WithEnvironment("Auth__Development__Users__bob__Roles__1", "Orders.Place")

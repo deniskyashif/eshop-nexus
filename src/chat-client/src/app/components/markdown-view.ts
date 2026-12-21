@@ -12,13 +12,13 @@ const DIAGRAM_START = /^\s*(flowchart|graph|sequenceDiagram|stateDiagram(-v2)?|c
 let mermaidLoad: Promise<Mermaid> | undefined;
 let diagramId = 0;
 
-/** Loads Mermaid on first use only (it is large), configured for untrusted (LLM) input and the dark UI. */
+/** Loads Mermaid on first use only (it is large), configured for untrusted (LLM) input and the light UI. */
 function loadMermaid(): Promise<Mermaid> {
   return mermaidLoad ??= import('mermaid').then(({ default: mermaid }) => {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
-      theme: 'dark',
+      theme: 'neutral',
       fontFamily: 'inherit',
       flowchart: { htmlLabels: false }
     });

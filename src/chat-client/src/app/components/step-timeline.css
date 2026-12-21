@@ -1,40 +1,44 @@
 :host { display: block; align-self: flex-start; max-width: 80%; }
 .timeline { font-size: .8rem; color: var(--muted); }
-.timeline.live { padding: 12px 14px; border-radius: var(--radius); min-width: 260px; animation: rise .2s ease-out; }
-.head { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; margin-bottom: 8px; }
+.timeline.live { padding: 12px 16px; min-width: 260px; box-shadow: var(--shadow-sm); animation: rise .2s ease-out; }
+.head { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 700; margin-bottom: 8px; }
 
 summary {
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; user-select: none;
-  padding: 3px 10px; border-radius: 999px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, .03);
+  padding: 2px 11px; border: 1.5px solid var(--ink); border-radius: var(--wobble-pill); background: var(--paper);
+  color: var(--ink);
 }
 summary::-webkit-details-marker { display: none; }
-summary:hover { color: var(--text); border-color: rgba(148, 178, 230, .32); }
+summary:hover { box-shadow: var(--shadow-sm); }
 .chev { transition: transform .15s; }
 details[open] .chev { transform: rotate(90deg); }
-details[open] ol { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .2); }
-.via { color: var(--faint); }
+details[open] ol {
+  margin-top: 10px; padding: 10px 12px; border: 1.5px dashed var(--ink); border-radius: var(--wobble);
+  background: var(--paper);
+}
+.via { color: var(--muted); }
 
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 ol > li { display: flex; gap: 10px; position: relative; }
 ol > li:not(:last-child)::before {
-  content: ""; position: absolute; left: 9px; top: 22px; bottom: -8px; width: 1px; background: var(--glass-border);
+  content: ""; position: absolute; left: 9px; top: 22px; bottom: -8px; width: 1.5px; background: var(--line);
 }
 .mark {
-  display: grid; place-items: center; width: 19px; height: 19px; flex: none; border-radius: 50%;
-  font-size: .65rem; background: rgba(255, 255, 255, .06); color: var(--faint);
+  display: grid; place-items: center; width: 17px; height: 17px; flex: none; border-radius: 50%;
+  font-size: .65rem; border: 1.5px solid var(--faint); color: var(--faint); background: var(--paper);
 }
-.ok .mark { background: rgba(52, 211, 153, .15); color: var(--ok); }
-.failed .mark { background: rgba(248, 113, 113, .15); color: var(--bad); }
-.paused .mark { background: rgba(251, 191, 36, .15); color: var(--warn); font-size: .5rem; }
-.running .mark { background: rgba(56, 189, 248, .12); }
+.ok .mark { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.failed .mark { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.paused .mark { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); font-size: .5rem; }
+.running .mark { border-color: var(--ink); }
 .body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .server {
-  font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
-  padding: 1px 7px; border-radius: 6px; background: rgba(139, 92, 246, .15); color: #c4b5fd;
+  font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink);
+  padding: 0 7px; border: 1.5px solid var(--ink); border-radius: var(--wobble-pill);
 }
 .tool { color: var(--text); }
-.tag { font-size: .68rem; color: var(--warn); }
+.tag { font-size: .68rem; color: var(--warn); font-weight: 700; }
 .tag.bad { color: var(--bad); }
 .args {
   font-family: var(--mono); font-size: .72rem; color: var(--faint);
@@ -45,5 +49,5 @@ ul { margin: 2px 0 0; padding-left: 14px; color: var(--muted); }
 
 .spinner {
   width: 11px; height: 11px; border-radius: 50%; display: inline-block;
-  border: 2px solid rgba(56, 189, 248, .25); border-top-color: var(--accent); animation: spin .8s linear infinite;
+  border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .8s linear infinite;
 }

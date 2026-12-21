@@ -1,21 +1,18 @@
 app-markdown-view { display: block; }
 
-.mdv-diagram {
-  margin: .6em 0; border: 1px solid var(--glass-border); border-radius: 10px; overflow: hidden;
-  background: rgba(0, 0, 0, .25);
-}
+.mdv-diagram { margin: .6em 0; border: 2px solid var(--ink); border-radius: var(--wobble); overflow: hidden; }
 .mdv-bar {
-  display: flex; align-items: center; gap: 6px; padding: 5px 8px;
-  border-bottom: 1px solid var(--glass-border); background: rgba(255, 255, 255, .03); font-size: .75rem;
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: .75rem;
+  border-bottom: 2px solid var(--ink);
 }
-.mdv-label { flex: 1; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.mdv-label { flex: 1; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .mdv-bar button {
-  padding: 2px 8px; border-radius: 6px; font-size: .75rem;
-  background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-border);
+  padding: 1px 9px; font-size: .75rem; border: 1.5px solid var(--ink); border-radius: var(--wobble-pill);
+  background: var(--paper);
 }
-.mdv-bar button:hover:not(:disabled) { border-color: rgba(56, 189, 248, .45); color: var(--accent); }
+.mdv-bar button:hover:not(:disabled) { box-shadow: 2px 2px 0 var(--ink); }
 .mdv-bar button:disabled { opacity: .4; cursor: default; }
-.mdv-bar.mdv-error .mdv-label { color: #fca5a5; text-transform: none; letter-spacing: 0; }
+.mdv-bar.mdv-error .mdv-label { color: var(--bad); text-transform: none; letter-spacing: 0; }
 
 .mdv-view {
   padding: 12px; overflow-x: auto; cursor: zoom-in; text-align: center; color: var(--faint); font-size: .85rem;
@@ -25,16 +22,15 @@ app-markdown-view { display: block; }
 
 .mdv-zoom {
   position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
-  padding: 40px; background: rgba(2, 6, 23, .82); backdrop-filter: blur(6px); cursor: zoom-out;
-  animation: rise .2s ease-out;
+  padding: 40px; background: rgba(25, 25, 25, .35); cursor: zoom-out; animation: rise .2s ease-out;
 }
 .mdv-zoom-body {
-  width: 100%; height: 100%; overflow: auto; cursor: default; padding: 20px; border-radius: 14px;
-  background: rgba(15, 23, 42, .95); border: 1px solid var(--glass-border);
+  width: 100%; height: 100%; overflow: auto; cursor: default; padding: 20px; box-sizing: border-box;
+  background: var(--paper); border: 3px solid var(--ink); border-radius: var(--wobble); box-shadow: var(--shadow);
   display: flex; align-items: center; justify-content: center;
 }
 .mdv-zoom-body svg { width: 100%; height: 100%; max-width: none !important; }
 .mdv-zoom-close {
-  position: absolute; top: 12px; right: 16px; padding: 4px 10px; border-radius: 8px; font-size: 1rem;
-  background: rgba(255, 255, 255, .08); border: 1px solid var(--glass-border);
+  position: absolute; top: 12px; right: 16px; padding: 3px 11px; font-size: 1rem;
+  background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble-pill);
 }

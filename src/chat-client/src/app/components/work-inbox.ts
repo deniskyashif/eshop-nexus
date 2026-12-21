@@ -17,20 +17,48 @@ interface Offer {
   selector: 'app-work-inbox',
   imports: [DatePipe],
   template: `
-    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
     @for (offer of pending(); track offer.offerId) {
-      <section aria-live="polite">
-        <strong>{{ offer.orderId }} · Warehouse approval</strong>
-        <p>{{ offer.warehouseId }} · €{{ offer.extraCost }} additional shipping ·
-          Expires {{ offer.expiresAt | date:'shortTime' }}</p>
-        <button class="btn" (click)="ask(offer)">Investigate</button>
-        <button class="btn btn-primary" [disabled]="saving()" (click)="decide(offer, true)">Approve €{{ offer.extraCost }}</button>
-        <button class="btn" [disabled]="saving()" (click)="decide(offer, false)">Decline</button>
+      <section class="glass" aria-live="polite">
+        <header>
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4Z" /><path d="M10 21q2 2 4 0" />
+            <path d="M3 5 1.5 3.5M21 5l1.5-1.5" />
+          </svg>
+          <strong>{{ offer.orderId }} · Warehouse approval</strong>
+        </header>
+        <div class="detail">
+          <span>{{ offer.warehouseId }} · €{{ offer.extraCost }} additional shipping</span>
+          <span class="expires">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            Expires {{ offer.expiresAt | date:'shortTime' }}
+          </span>
+        </div>
+        <div class="actions">
+          <button class="btn btn-ghost" (click)="ask(offer)">Investigate</button>
+          <button class="btn btn-primary" [disabled]="saving()" (click)="decide(offer, true)">Approve €{{ offer.extraCost }}</button>
+          <button class="btn btn-ghost" [disabled]="saving()" (click)="decide(offer, false)">Decline</button>
+        </div>
       </section>
     }
   `,
-  styles: `section { border: 1px solid currentColor; padding: 1rem; border-radius: 1rem; margin: .6rem 0; }
-    button { margin-right: .5rem; }`
+  styles: `
+    :host { display: flex; flex-direction: column; gap: 16px; }
+    section { padding-bottom: 16px; animation: rise .2s ease-out; }
+    header {
+      display: flex; align-items: center; gap: 12px; padding: 12px 18px 10px; font-size: 1.1rem;
+      border-bottom: var(--stroke) solid var(--ink);
+    }
+    header svg { color: var(--warn); flex: none; }
+    .detail {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 14px 22px; font-size: 1.05rem;
+    }
+    .expires { display: inline-flex; align-items: center; gap: 6px; font-size: .95rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 22px; }
+    .notice { margin: 0; font-size: .85rem; color: var(--muted); }
+  `
 })
 export class WorkInbox {
   private http = inject(HttpClient);

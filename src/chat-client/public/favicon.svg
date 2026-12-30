@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#002244"/>
-  <path d="M12 11V9a4 4 0 0 1 8 0v2" fill="none" stroke="#e6f4fb" stroke-width="2" stroke-linecap="round"/>
-  <rect x="6" y="11" width="20" height="16" rx="3" fill="#e6f4fb"/>
-  <path d="M16 15.5L11.5 23H20.5Z" fill="none" stroke="#002244" stroke-width="1.5" stroke-linejoin="round"/>
-  <circle cx="16" cy="15.5" r="2.4" fill="#fcd34d" stroke="#002244" stroke-width="1"/>
-  <circle cx="11.5" cy="23" r="2.2" fill="#002244"/>
-  <circle cx="20.5" cy="23" r="2.2" fill="#002244"/>
+  <g transform="rotate(-4 16 16)">
+    <path d="M12 4C18 2.500 25 3 27 7C29 11 28.500 20 27 25C24 29 14 28.500 7 27C3 24 3 15 4 9C5 5 8 4.500 12 4Z"
+      transform="translate(2.500 2.500)" fill="#191919" stroke="#191919" stroke-width="2.500"/>
+    <path d="M12 4C18 2.500 25 3 27 7C29 11 28.500 20 27 25C24 29 14 28.500 7 27C3 24 3 15 4 9C5 5 8 4.500 12 4Z"
+      fill="#fff" stroke="#191919" stroke-width="2.500"/>
+    <path d="M15.500 7.500L8.500 11.500V19.500L15.500 23.500L22.500 19.500V11.500ZM8.500 11.500L15.500 15.500L22.500 11.500M15.500 15.500V23.500"
+      fill="none" stroke="#191919" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

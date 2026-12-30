@@ -7,6 +7,8 @@ IResourceBuilder<Aspire.Hosting.Dotnet.DotnetProjectResource> Service(string nam
     builder.AddDotnetProject(name, $"../{project}/{project}.csproj")
         .WithHttpEndpoint(port: port, isProxied: false, name: "demo")
         .WithEnvironment("Urls", "http://localhost:" + port)
+        // User secrets are only loaded in Development, and there are no launch settings to select it.
+        .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
         .WithEnvironment("Demo__Auth", builder.Configuration["Demo:Auth"] ?? "Development")
         .WithHttpHealthCheck("/health", endpointName: "demo");
 

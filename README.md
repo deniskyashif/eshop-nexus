@@ -3,6 +3,17 @@
 A proof of concept of an AI agent that coordinates several .NET 10 services over MCP,
 with end-to-end user identity and durable, long-running order fulfillment.
 
+![The workbench: a support agent asks about a damaged desk and gets replacement options](doc/images/workbench.png)
+
+*One question, answered using the Orders, Fulfillment and Inventory services.*
+
+You can use it in two ways:
+
+- **Try it:** run this implementation with the [quick start](#quick-start), then walk through the
+  [scenarios](#try-it-scenarios).
+- **Build your own:** give [doc/SPEC.md](doc/SPEC.md) to a coding agent and rebuild the project with the tech stack of
+  your choice.
+
 ## What it demonstrates
 
 - An orchestrator agent that exposes the Orders, Inventory and Customer services as MCP tools
@@ -119,6 +130,8 @@ across scenarios. Restart Aspire to start over.
 
 `ORD-8472` can be replaced only once per run.
 
+![A confirmation card showing the order and product of a proposed replacement](doc/images/confirmation.png)
+
 ### 2. From order to dispatch, without approval
 
 1. As **Bob**: *"Place an order for customer CUST-901: one DESK-BLACK-140 from UTR-01."* Note the order number.
@@ -190,6 +203,5 @@ No model? See the [model-free tests](doc/walkthroughs/durable-fulfillment.md#tes
 [Authentication](doc/walkthroughs/auth.md) ·
 [Durable fulfillment](doc/walkthroughs/durable-fulfillment.md) ·
 [Configuration, auth and APIs](src/README.md) ·
-[Process model](doc/processes/fulfillment.bpmn) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs)
-
-To rebuild the project with a coding agent on a stack of your choice, give it [doc/SPEC.md](doc/SPEC.md).
+[Process model](doc/processes/fulfillment.bpmn) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs) ·
+[Specification](doc/SPEC.md)

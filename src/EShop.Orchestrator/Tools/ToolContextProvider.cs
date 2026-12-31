@@ -8,8 +8,8 @@ namespace EShop.Orchestrator.Tools;
 
 /// <summary>
 /// Runs before every agent turn: selects the tools for the request and adds the guidance that belongs to them
-/// (MCP server instructions, workflow guidance, playbooks). The agent itself has no tools or domain prompt,
-/// so new servers, workflows and playbooks need no orchestrator code changes.
+/// (MCP server instructions, workflow guidance, skills). The agent itself has no tools or domain prompt,
+/// so new servers, workflows and skills need no orchestrator code changes.
 /// </summary>
 public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry registry, ToolPolicy policy,
     ToolAccessProvider? accessProvider = null, GuideTools? guide = null)
@@ -25,26 +25,32 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
         var access = accessProvider is null
             ? ToolAccess.Unrestricted
             : await accessProvider.GetAsync(cancellationToken);
+        var sessionState = context.Session?.StateBag;
+        var investigationOnly = sessionState is not null
+            && sessionState.TryGetValue<string>(ChatSession.InvestigationOnlyStateKey, out var mode)
+            && mode == "readOnly";
         var messages = context.AIContext.Messages?.ToList() ?? [];
-        var query = messages
-            .LastOrDefault(
-                m => m.Role == ChatRole.User && !string.IsNullOrWhiteSpace(m.Text))
-            ?.Text ?? "";
+        var userMessages = messages
+            .Where(m => m.Role == ChatRole.User && !string.IsNullOrWhiteSpace(m.Text))
+            .Select(m => m.Text)
+            .TakeLast(10)
+            .ToList();
+        var query = userMessages.LastOrDefault() ?? "";
         var recent = RecentToolCalls(messages);
         var selection = selector.Select(
-            query,
+            userMessages,
             recent,
-            tool => access.Allows(tool, registry));
+            tool => access.Allows(tool, registry) && (!investigationOnly || tool.ReadOnly));
         var denied = DeniedTools(access);
 
-        // A playbook that needs a tool the user cannot use would only lead the agent halfway through a procedure.
-        var blockedPlaybooks = selection.Playbooks
-            .Select(playbook =>
+        // A skill that needs a tool the user cannot use would only lead the agent halfway through a procedure.
+        var blockedSkills = selection.Skills
+            .Select(skill =>
                 (
-                    Playbook: playbook,
+                    Skill: skill,
                     Missing: denied
                         .Where(d =>
-                            playbook.Body.Contains(d.Tool.Name, StringComparison.Ordinal))
+                            skill.Body.Contains(d.Tool.Name, StringComparison.Ordinal))
                         .SelectMany(d => d.Missing)
                         .Select(m => m.Role)
                         .Distinct()
@@ -54,9 +60,9 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
             .ToList();
         selection = selection with
         {
-            Playbooks = [..
-                selection.Playbooks.Except(
-                    blockedPlaybooks.Select(b => b.Playbook))]
+            Skills = [..
+                selection.Skills.Except(
+                    blockedSkills.Select(b => b.Skill))]
         };
 
         var tools = AgentTools();
@@ -71,9 +77,14 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
             Tools = [
                 .. selection.Tools.Select(tool => tools[tool.Name]),
                 .. learning ? guide!.Tools : []],
-            Instructions = PermissionGuidance(access, denied, blockedPlaybooks)
+            // Deadlines such as "before Monday" only mean something relative to today.
+            Instructions = $"Today is {DateTime.UtcNow:dddd, yyyy-MM-dd}.\n"
+                + PermissionGuidance(access, denied, blockedSkills)
                 + Guidance(selection)
                 + (learning ? GuideTools.Instructions : "")
+                + (investigationOnly
+                    ? "## Interaction mode\nThis is a read-only investigation. Do not change business state.\n"
+                    : "")
         };
     }
 
@@ -91,7 +102,7 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
     /// can explain a refusal instead of guessing or working around it with other tools.
     /// </summary>
     private static string PermissionGuidance(ToolAccess access, List<(ToolDescriptor Tool, IReadOnlyList<RolePermission> Missing)> denied,
-        List<(Playbook Playbook, List<string> Missing)> blockedPlaybooks)
+        List<(Skill Skill, List<string> Missing)> blockedSkills)
     {
         if (!access.IsRestricted) return "";
 
@@ -107,9 +118,9 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
             text.AppendLine(
                 $"- {tool.Name}: {FirstSentence(tool.Description)} " +
                 $"Missing: {string.Join(", ", missing.Select(m => m.Role))}.");
-        foreach (var (playbook, missing) in blockedPlaybooks)
+        foreach (var (skill, missing) in blockedSkills)
             text.AppendLine(
-                $"- Procedure \"{playbook.Title}\" (keywords: {string.Join(", ", playbook.Keywords)}). " +
+                $"- Skill \"{skill.Name}\". " +
                 $"Missing: {string.Join(", ", missing)}.");
         return text.ToString();
     }
@@ -166,11 +177,11 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
                 text.AppendLine($"### {workflow.Name}").AppendLine(workflow.Guidance!.Trim());
         }
 
-        if (selection.Playbooks.Count > 0)
+        if (selection.Skills.Count > 0)
         {
-            text.AppendLine("## Playbooks");
-            foreach (var playbook in selection.Playbooks)
-                text.AppendLine($"### {playbook.Title}").AppendLine(playbook.Body);
+            text.AppendLine("## Skills");
+            foreach (var skill in selection.Skills)
+                text.AppendLine($"### {skill.Name}").AppendLine(skill.Body);
         }
         return text.ToString();
     }

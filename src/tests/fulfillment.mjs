@@ -1,4 +1,4 @@
-// Run against a dedicated Aspire demo database with Demo__Auth=None. No model required.
+// Run once against a freshly started AppHost with Demo__Auth=None: ORD-8472 can only be replaced once. No model required.
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -31,7 +31,7 @@ if (process.argv.includes('--expiry')) {
   const progress = () => request(5104, `/status/${order.orderId}`);
   const offer = await eventually(progress, p => p.stage === 'AwaitingApproval');
   await eventually(progress, p => p.stage === 'NeedsAttention');
-  await request(5100, `/api/work/${offer.offerId}/true`, {}, 409);
+  await request(5100, `/api/work/${offer.offerId}/approve`, {}, 409);
   assert.equal((await stock()).quantity, initial);
   console.log('Expired offer rejected and stock restored');
   process.exit(0);
@@ -46,7 +46,7 @@ for (const approve of [true, false]) {
   assert.equal((await stock()).quantity, initial - 1);
   const inbox = await request(5100, '/api/work');
   assert.ok(inbox.some(item => item.offerId === offer.offerId));
-  const decision = `/api/work/${offer.offerId}/${approve}`;
+  const decision = `/api/work/${offer.offerId}/${approve ? 'approve' : 'decline'}`;
   await request(5100, decision, {});
   await request(5100, decision, {}, 409);
   if (approve) {
@@ -71,3 +71,22 @@ for (let i = 0; i < 2; i++) {
 }
 await request(5103, award, { points: 11 }, 409);
 console.log('Goodwill idempotency OK');
+
+const sunday = new Date();
+sunday.setUTCDate(sunday.getUTCDate() + 7 - sunday.getUTCDay());
+const requestedBy = sunday.toISOString().slice(0, 10);
+const replacement = await request(5102, '/orders/ORD-8472/replacement', {
+  product: 'DESK-OAK-140',
+  requestedDeliveryBy: requestedBy
+});
+assert.equal(replacement.requestedDeliveryBy, requestedBy);
+const replacementProgress = await eventually(
+  () => request(5104, '/status/ORD-8472'),
+  progress => progress.requestedDeliveryBy === requestedBy
+);
+assert.equal(replacementProgress.requestedDeliveryBy, requestedBy);
+assert.equal(replacementProgress.replacementReason, 'Damaged');
+await request(5102, '/orders/ORD-8472/cancel', {});
+await eventually(() => request(5104, '/status/ORD-8472'), p => p.stage === 'Cancelled');
+await eventually(stock, s => s.quantity === initial);
+console.log('Replacement product, reason and requested date reached Fulfillment');

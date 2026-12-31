@@ -65,9 +65,14 @@ public sealed class ToolRegistry : IAsyncDisposable
     private ImmutableDictionary<string, McpClientTool> rawTools = ImmutableDictionary<string, McpClientTool>.Empty;
     private readonly ILogger logger;
     private readonly Func<string, HttpMessageHandler>? handlerFactory;
+    private readonly IReadOnlySet<string> trustedServers;
 
-    private ToolRegistry(ILogger logger, Func<string, HttpMessageHandler>? handlerFactory)
+    private ToolRegistry(
+        ILogger logger,
+        IReadOnlySet<string> trustedServers,
+        Func<string, HttpMessageHandler>? handlerFactory)
     {
+        this.trustedServers = trustedServers;
         this.logger = logger;
         this.handlerFactory = handlerFactory;
     }
@@ -85,7 +90,10 @@ public sealed class ToolRegistry : IAsyncDisposable
     public static async Task<ToolRegistry> ConnectAsync(IConfiguration config, ILogger logger, CancellationToken cancellationToken,
         Func<string, HttpMessageHandler>? handlerFactory = null)
     {
-        var registry = new ToolRegistry(logger, handlerFactory);
+        var registry = new ToolRegistry(
+            logger,
+            (config.GetSection("Tools:TrustedServers").Get<string[]>() ?? []).ToHashSet(),
+            handlerFactory);
         try
         {
             foreach (var server in config.GetSection("Mcp").GetChildren())
@@ -141,7 +149,8 @@ public sealed class ToolRegistry : IAsyncDisposable
         var tools = discovered.Select(tool =>
         {
             var annotations = tool.ProtocolTool.Annotations;
-            var readOnly = annotations?.ReadOnlyHint ?? false;
+            // Annotations are only hints: a server we don't trust cannot exempt its tools from confirmation.
+            var readOnly = trustedServers.Contains(server) && annotations?.ReadOnlyHint == true;
             var meta = tool.ProtocolTool.Meta;
             return new ToolDescriptor($"{server}_{tool.Name}", server, tool.Name, tool.WithName($"{server}_{tool.Name}"),
                 readOnly, Destructive: !readOnly && (annotations?.DestructiveHint ?? true),

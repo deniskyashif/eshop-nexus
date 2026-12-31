@@ -8,7 +8,6 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.AddEndpoint<FulfillmentDb>("Fulfillment");
 builder.Services.AddScoped<FulfillmentApi>();
-builder.Services.AddSignalR();
 var tools = builder.Services
     .AddMcpServer(o => o.ServerInstructions = """
         Check GetStatus after submitting an order. Estimates do not hold stock. Extra shipping over EUR 20
@@ -19,12 +18,14 @@ var auth = builder.AddEShopAuth(tools);
 var app = builder.Build();
 await app.Initialize<FulfillmentDb>("fulfillment");
 app.MapEShopMcp(auth);
-app.MapHub<InboxHub>("/work-updates");
 app.MapGet("/status/{orderId}", (string orderId, FulfillmentApi api) => api.GetStatus(orderId))
     .RequireRole(auth, "Fulfillment.Read");
-app.MapGet("/work", (FulfillmentApi api) => api.ListPendingApprovals())
+app.MapGet("/pending-approvals", (FulfillmentApi api) => api.ListPendingApprovals())
     .RequireRole(auth, "Fulfillment.Approve");
-app.MapPost("/work/{offerId:guid}/{approved:bool}", (Guid offerId, bool approved, FulfillmentApi api) =>
-    api.DecideWarehouseChange(offerId, approved))
+app.MapPost("/shipping-offers/{offerId:guid}/approve", (Guid offerId, FulfillmentApi api) =>
+    api.DecideShippingExpense(offerId, true))
+    .RequireRole(auth, "Fulfillment.Approve");
+app.MapPost("/shipping-offers/{offerId:guid}/decline", (Guid offerId, FulfillmentApi api) =>
+    api.DecideShippingExpense(offerId, false))
     .RequireRole(auth, "Fulfillment.Approve");
 await app.RunAsync();

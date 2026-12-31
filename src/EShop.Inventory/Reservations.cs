@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using EShop.Contracts;
 using EShop.Nexus;
 using Microsoft.EntityFrameworkCore;
@@ -47,16 +48,19 @@ public sealed class Availability(StockDb db)
 {
     [McpMeta(McpRoleAuthorization.RequiredRole, "Inventory.Read")]
     [McpServerTool(Name = "ListInventory", ReadOnly = true)]
+    [Description("List available stock for every product and warehouse.")]
     public Task<ProductStock[]> ListInventory() => db.Stock.OrderBy(x => x.Sku).ToArrayAsync();
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Inventory.Read")]
     [McpServerTool(Name = "FindAlternatives", ReadOnly = true)]
+    [Description("Find products in stock that could replace the given product, and where they are available.")]
     public Task<ProductStock[]> FindAlternatives(string sku = "DESK-OAK-140") => db.Stock
         .Where(x => x.Quantity > 0 && (x.Sku == sku || (sku.StartsWith("DESK-") && x.Sku.StartsWith("DESK-"))))
         .ToArrayAsync();
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Inventory.Read")]
     [McpServerTool(Name = "GetStockLevel", ReadOnly = true)]
+    [Description("Check how many units of a product a warehouse has available.")]
     public async Task<ProductStock> GetStockLevel(string sku, string warehouseId) =>
         await db.Stock.FindAsync(sku, warehouseId) ?? throw DomainError.NotFound("Unknown stock location.");
 }

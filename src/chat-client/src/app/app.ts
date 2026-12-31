@@ -30,6 +30,7 @@ export class App implements OnInit {
   online = signal(true);
   busy = signal(false);
   progress = signal<string[]>([]);
+  investigationOnly = signal(false);
   showTools = signal(false);
   hasInbox = computed(() => hasTool(this.info()?.servers, 'ListPendingApprovals'));
   sessionId?: string;
@@ -71,6 +72,7 @@ export class App implements OnInit {
       await this.auth.signIn(devUser);
       this.messages.set([]);
       this.sessionId = undefined;
+      this.investigationOnly.set(false);
       this.refreshInfo();
     } catch (e) {
       this.signInError.set(e instanceof Error ? e.message : 'Sign-in failed');
@@ -135,6 +137,17 @@ export class App implements OnInit {
     });
   }
 
+  startInvestigation(prompt: string) {
+    this.newChat();
+    this.investigationOnly.set(true);
+    this.push({ role: 'user', text: prompt });
+    this.run(prompt, undefined, undefined, true);
+  }
+
+  endInvestigation() {
+    this.investigationOnly.set(false);
+  }
+
   humanize = humanize;
 
   send() {
@@ -147,10 +160,10 @@ export class App implements OnInit {
     this.run(prompt);
   }
 
-  /** Approve or reject a proposed tool call (e.g. PlaceOrder). Nothing changes until approved. */
+  /** Confirm or cancel a proposed tool call (e.g. RequestReplacement). Nothing changes until confirmed. */
   decide(approval: Approval, approved: boolean) {
     if (this.busy() || approval.decided) return;
-    this.push({ role: 'user', text: approved ? `Approved ${approval.tool}` : `Rejected ${approval.tool}` });
+    this.push({ role: 'user', text: approved ? `Confirmed ${approval.tool}` : `Cancelled ${approval.tool}` });
     this.markApprovalsDecided();
     this.run(null, { requestId: approval.requestId, approved });
   }
@@ -186,7 +199,12 @@ export class App implements OnInit {
       m.input && !m.input.decided ? { ...m, input: { ...m.input, decided: true } } : m));
   }
 
-  private run(prompt: string | null, approval?: ApprovalDecision, input?: InputAnswer) {
+  private run(
+    prompt: string | null,
+    approval?: ApprovalDecision,
+    input?: InputAnswer,
+    investigationOnly = this.investigationOnly()
+  ) {
     this.busy.set(true);
     this.progress.set([]);
     const steps: string[] = [];
@@ -214,7 +232,7 @@ export class App implements OnInit {
         this.push({ role: 'error', text: e.error });
       }
     };
-    this.chat.stream(prompt, this.sessionId, onEvent, approval, input)
+    this.chat.stream(prompt, this.sessionId, onEvent, approval, input, investigationOnly)
       .then(() => { if (!finished) this.push({ role: 'error', text: 'Connection closed before a reply was received.' }); })
       .catch((e: unknown) => {
         if (e instanceof ChatError && e.status === 404) this.sessionId = undefined; // session expired
@@ -227,6 +245,7 @@ export class App implements OnInit {
     if (this.sessionId) this.chat.deleteSession(this.sessionId).subscribe({ error: () => {} });
     this.sessionId = undefined;
     this.messages.set([]);
+    this.investigationOnly.set(false);
   }
 
   onKey(e: Event) {

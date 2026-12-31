@@ -639,30 +639,31 @@ Or with pause:
 
 ---
 
-## Phase 10: Session Continuation
+## Phase 10: Persisted Session Continuation
 
-Session persists in memory; full conversation history maintained.
+`SessionStore` persists a serialized MAF `AgentSession`, its owner and pending interaction state in the orchestrator's
+PostgreSQL schema. A database lease serializes requests across orchestrator instances; the agent session is reloaded
+under the lease before each turn and saved when the turn ends.
 
-```csharp
-// SessionStore keeps all sessions
-private readonly ConcurrentDictionary<string, ChatSession> sessions = new();
-
-// Next message in same session
+```text
 POST /api/chat
 {
-  "prompt": "What about the pending one?",
-  "sessionId": "a1b2c3d4"
+  "prompt": "What about the black one?",
+  "sessionId": "a1b2c3d4",
+  "investigationOnly": false
 }
 
-// Agent sees full history:
-// [User: "show my orders",
-//  Agent: "You have 2 orders...",
-//  User: "What about the pending one?"]
-//
-// Can refer to previous results without repeating tool calls
+orchestrator.chat_sessions:
+  session_id, owner_id, state (agent snapshot + pending proposals), lease_id, lease_expires_at
 ```
 
-**Session ownership:** Only the session owner (the user who created it) can add messages. Enforced at endpoint filter.
+The MAF session snapshot contains the prior user and assistant messages and tool results, so a follow-up can refer to
+the black desk without repeating the investigation. Pending tool-confirmation proposals and paused workflow references
+are stored alongside the snapshot so they can be safely resumed after an orchestrator restart.
+
+**Session ownership:** Every database read and turn lease is scoped to the session owner. A different user receives the
+same not-found behavior as an unknown session. Aspire's PostgreSQL container has no persistent volume, so sessions
+survive an orchestrator restart during a run but are intentionally cleared when Aspire stops.
 
 ---
 
@@ -676,7 +677,7 @@ servers, playbooks and workflow plugins rather than in the generic orchestrator.
 
 | Design | Rationale |
 |--------|-----------|
-| **Exclusive access gate** | MAF sessions are not thread-safe. Only one request processes per session at a time. 5-minute timeout prevents stuck sessions. |
+| **Cross-instance session lease** | MAF sessions are not thread-safe. A PostgreSQL lease serializes requests across instances; each turn has a 5-minute timeout and a six-minute lease. |
 | **Stateless MCP servers** | Orchestrator calls on behalf of different users; servers don't store session state. Each request is self-contained with the caller's token. |
 | **On-behalf-of (OBO) token exchange** | User's roles enforced by the actual server they'll call, not by orchestrator's cached snapshot. Servers do real authorization. |
 | **Per-turn tool selection** | Only ~5-12 tools offered per turn. Ranked by keyword relevance + user permissions. Reduces hallucination, keeps context focused. |
@@ -684,7 +685,8 @@ servers, playbooks and workflow plugins rather than in the generic orchestrator.
 | **Pause points (approvals, inputs)** | Destructive/risky tools require approval before execution. Workflows can ask clarifying questions. User controls flow. |
 | **No tool retries** | If a mutation fails, agent reports it faithfully. No silent retries that might lose context. Earlier successful changes remain applied. |
 | **Permission guidance** | Agent sees explicit list of tools it cannot use and roles they require. Refuses clearly instead of trying workarounds. |
-| **Shared agent, per-session history** | One agent instance (cheaper) but each session has its own `AgentSession` (MAF conversation history). Full context per user. |
+| **Read-only investigation** | A session mode filters tools to those marked read-only and refuses approval/input continuations that could change state. |
+| **Shared agent, persisted per-session history** | One agent instance is shared, while each session snapshot is stored in PostgreSQL with its owner and pending proposals. |
 
 ---
 

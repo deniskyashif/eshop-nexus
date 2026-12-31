@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using NServiceBus.Persistence;
 using NServiceBus.TransactionalSession;
+using NServiceBus.Transport.RabbitMQ;
 
 namespace EShop.Nexus;
 
@@ -24,9 +25,16 @@ internal static class DemoEndpoint
         endpoint.UseSerialization<SystemJsonSerializer>();
         endpoint.EnableInstallers();
         endpoint.LimitMessageProcessingConcurrencyTo(1);
-        var transport = new PostgreSqlTransport(connection)
+        var rabbitConnection = builder.Configuration["RABBITMQ_URI"]
+            ?? throw new InvalidOperationException("The RabbitMQ URI is missing.");
+        var rabbitManagementUrl = builder.Configuration["RabbitMQ:ManagementUrl"]
+            ?? throw new InvalidOperationException("The RabbitMQ management URL is missing.");
+        var transport = new RabbitMQTransport(
+            RoutingTopology.Conventional(QueueType.Quorum),
+            rabbitConnection)
         {
-            TransportTransactionMode = TransportTransactionMode.ReceiveOnly
+            TransportTransactionMode = TransportTransactionMode.ReceiveOnly,
+            ManagementApiConfiguration = new(rabbitManagementUrl)
         };
         endpoint.UseTransport(transport);
         var persistence = endpoint.UsePersistence<SqlPersistence>();

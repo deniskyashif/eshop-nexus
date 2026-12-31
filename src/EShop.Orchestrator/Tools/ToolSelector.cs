@@ -6,7 +6,7 @@ public enum ToolSelectionMode
 {
     /// <summary>Offer every visible tool on every turn. Fine for small catalogs.</summary>
     All,
-    /// <summary>Offer only the tools (and playbooks) relevant to the current request, up to MaxTools.</summary>
+    /// <summary>Offer only the tools relevant to the current request, up to MaxTools.</summary>
     Search
 }
 
@@ -19,30 +19,33 @@ public sealed class ToolSelectionOptions
     public string[] AlwaysInclude { get; set; } = [];
 }
 
-public sealed record ToolSelection(IReadOnlyList<ToolDescriptor> Tools, IReadOnlyList<Playbook> Playbooks);
+public sealed record ToolSelection(IReadOnlyList<ToolDescriptor> Tools, IReadOnlyList<Skill> Skills);
 
 /// <summary>
-/// Picks the tools and playbooks for one agent turn. Search mode ranks tools by keyword overlap between
+/// Picks the tools and skills for one agent turn. Search mode ranks tools by keyword overlap between
 /// the request and each tool's name, system and description; replace <see cref="Score"/> with embeddings
 /// when catalogs outgrow keywords.
 /// </summary>
-public sealed class ToolSelector(ToolRegistry registry, ToolPolicy policy, IReadOnlyList<Playbook> playbooks, ToolSelectionOptions options)
+public sealed class ToolSelector(ToolRegistry registry, ToolPolicy policy, IReadOnlyList<Skill> skills, ToolSelectionOptions options)
 {
     public ToolSelectionOptions Options => options;
 
-    /// <param name="query">The user's latest request.</param>
+    /// <param name="userMessages">The user's messages, oldest first. The last one is the current request.</param>
     /// <param name="pinned">Tools that must stay available, e.g. ones already called or awaiting approval.</param>
     /// <param name="allowed">Tools the current user may use; others are never offered, not even when pinned.</param>
-    public ToolSelection Select(string query, IReadOnlySet<string> pinned, Func<ToolDescriptor, bool>? allowed = null)
+    public ToolSelection Select(
+        IReadOnlyList<string> userMessages,
+        IReadOnlySet<string> pinned,
+        Func<ToolDescriptor, bool>? allowed = null)
     {
         var visible = registry.Tools.Where(tool => policy.IsVisible(tool) && (allowed?.Invoke(tool) ?? true)).ToList();
-        var terms = Tokenizer.Tokenize(query).ToHashSet();
-        var matchedPlaybooks = playbooks.Where(p => p.Keywords.Overlaps(terms)).ToList();
+        var terms = Tokenizer.Tokenize(userMessages.LastOrDefault()).ToHashSet();
+        var matchedSkills = MatchSkills(userMessages);
         if (options.Mode == ToolSelectionMode.All)
-            return new ToolSelection(visible, [.. playbooks.Where(p => !p.OnDemand || p.Keywords.Overlaps(terms))]);
+            return new ToolSelection(visible, matchedSkills);
 
         var forced = visible.Where(tool => pinned.Contains(tool.Name) || options.AlwaysInclude.Contains(tool.Name) ||
-            matchedPlaybooks.Any(p => p.Body.Contains(tool.Name, StringComparison.Ordinal)))
+            matchedSkills.Any(skill => skill.Body.Contains(tool.Name, StringComparison.Ordinal)))
             .Select(tool => tool.Name).ToHashSet();
 
         // Interleave the best candidates of each matching system so one large system cannot crowd out the rest;
@@ -61,8 +64,18 @@ public sealed class ToolSelector(ToolRegistry registry, ToolPolicy policy, IRead
             .Select(candidate => candidate.Tool.Name);
         forced.UnionWith(ranked);
 
-        return new ToolSelection([.. visible.Where(tool => forced.Contains(tool.Name))], matchedPlaybooks);
+        return new ToolSelection([.. visible.Where(tool => forced.Contains(tool.Name))], matchedSkills);
     }
+
+    /// <summary>
+    /// The skills for the current request. A follow-up such as "What about the black one?" matches none by itself, so it
+    /// keeps those of the most recent message that did.
+    /// </summary>
+    private IReadOnlyList<Skill> MatchSkills(IReadOnlyList<string> userMessages) => userMessages
+        .Reverse()
+        .Select(message => Tokenizer.Tokenize(message).ToHashSet())
+        .Select(terms => skills.Where(skill => skill.Keywords.Overlaps(terms)).ToList())
+        .FirstOrDefault(matched => matched.Count > 0) ?? [];
 
     private static int Score(ToolDescriptor tool, IReadOnlySet<string> terms)
     {

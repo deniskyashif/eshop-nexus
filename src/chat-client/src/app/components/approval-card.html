@@ -6,7 +6,7 @@
     <div class="head">
       <span class="badge warn" aria-hidden="true">!</span>
       <div>
-        <div class="kicker">Approval required</div>
+        <div class="kicker">Confirmation required</div>
         <div class="title">
           @if (t.server) { <span class="server">{{ t.server }}</span> }
           <span [title]="t.raw">{{ t.label }}</span>
@@ -22,12 +22,12 @@
       </dl>
     }
     @if (!a.decided) {
-      <p class="note">Nothing changes until you approve.</p>
+      <p class="note">Nothing changes until you confirm.</p>
       <div class="actions">
         <button type="button" class="btn btn-ghost" (click)="decide.emit({ approval: a, approved: false })"
-          [disabled]="busy()">Reject</button>
+          [disabled]="busy()">Cancel</button>
         <button type="button" class="btn btn-primary" (click)="decide.emit({ approval: a, approved: true })"
-          [disabled]="busy()">Approve</button>
+          [disabled]="busy()">Confirm</button>
       </div>
     }
   </div>

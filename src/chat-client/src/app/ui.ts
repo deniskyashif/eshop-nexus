@@ -92,10 +92,10 @@ export function stepServers(steps: readonly Step[]): string[] {
 export interface Starter { icon: string; label: string; prompt: string; tool: string; send: boolean; }
 
 export const STARTERS: Starter[] = [
-  { icon: '🔎', label: 'Investigate delayed desk', tool: 'FindAlternatives', send: true,
-    prompt: 'Investigate ORD-8472. Emma needs a desk before Monday. Compare delivery and collection options.' },
+  { icon: '🔎', label: 'Investigate damaged desk', tool: 'FindAlternatives', send: true,
+    prompt: 'Investigate ORD-8472. Emma\'s desk was damaged and she needs one before Monday. Compare delivery and collection options.' },
   { icon: '🚚', label: 'Request replacement', tool: 'RequestReplacement', send: true,
-    prompt: 'Request a replacement for ORD-8472 and award Emma 100 goodwill points for the delay.' },
+    prompt: 'Request a replacement for ORD-8472 and award Emma 100 goodwill points for the inconvenience.' },
   { icon: '📋', label: 'Show pending orders', prompt: 'Show me all pending orders.', tool: 'ListOrders', send: true },
   { icon: '📦', label: 'List inventory', prompt: 'List current inventory across warehouses.', tool: 'ListInventory', send: true },
   { icon: '🔎', label: 'Check stock for a SKU', prompt: 'Check the stock level for SKU ', tool: 'GetStockLevel', send: false },
@@ -110,7 +110,7 @@ export const LEARN_STARTERS: Starter[] = [
   { icon: '🔌', label: 'Which MCP servers and tools?', prompt: 'Which MCP servers are connected and what tools does each expose?', tool: 'DescribeSystem', send: true },
   { icon: '🔐', label: 'What can I do, and why?', prompt: 'Explain my access: which tools can I use and which roles am I missing?', tool: 'ExplainMyAccess', send: true },
   { icon: '🔁', label: 'How does a chat turn flow?', prompt: 'Explain how a chat request flows from the UI through the agent to the MCP servers.', tool: 'ReadTopic', send: true },
-  { icon: '🛒', label: 'How does PlaceOrder work?', prompt: 'Explain how the PlaceOrder workflow works, including pauses and approvals.', tool: 'ReadTopic', send: true },
+  { icon: '🛒', label: 'How does fulfillment work?', prompt: 'Explain how the durable fulfillment saga works, including the hold and the approval.', tool: 'ReadTopic', send: true },
   { icon: '🗺️', label: 'Where is it in the code?', prompt: 'Where in the code is ', tool: 'FindCode', send: false }
 ];
 

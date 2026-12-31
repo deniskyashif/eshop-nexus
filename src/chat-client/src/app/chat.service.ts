@@ -49,13 +49,19 @@ export class ChatService {
     return this.http.post<ChatResponse>(`${this.base}/chat`, { prompt, sessionId });
   }
   /** Streams NDJSON progress events from the orchestrator. */
-  async stream(prompt: string | null, sessionId: string | undefined, onEvent: (e: StreamEvent) => void,
-    approval?: ApprovalDecision, input?: InputAnswer): Promise<void> {
+  async stream(
+    prompt: string | null,
+    sessionId: string | undefined,
+    onEvent: (e: StreamEvent) => void,
+    approval?: ApprovalDecision,
+    input?: InputAnswer,
+    investigationOnly = false
+  ): Promise<void> {
     const token = await this.auth.token();
     const res = await fetch(`${this.base}/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ prompt, sessionId, approval, input })
+      body: JSON.stringify({ prompt, sessionId, approval, input, investigationOnly })
     });
     if (res.status === 401) this.auth.expired();
     if (!res.ok || !res.body) {

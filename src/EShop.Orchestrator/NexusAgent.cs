@@ -21,7 +21,7 @@ public static class NexusAgent
         Use tools when the user's request needs them. For greetings or requests that do not need a tool,
         respond normally without calling tools.
         Tool names are prefixed with the system that owns them, e.g. Orders_GetOrderDetails.
-        Follow the system guidance, workflow guidance and playbooks below when they apply.
+        Follow the system guidance, workflow guidance and skills below when they apply.
         Never fabricate tool results, IDs, quantities, balances, or successful actions.
         Never guess required identifiers; ask the user when one is missing.
         Use earlier messages to understand follow-up requests. For current business state
@@ -43,18 +43,16 @@ public static class NexusAgent
         """;
 
     /// <summary>
-    /// Wires the agent to the tool catalog using the <c>Tools:Selection</c> and <c>Agent:Playbooks</c> settings.
+    /// Wires the agent to the tool catalog using the <c>Tools:Selection</c> and <c>Agent:Skills</c> settings.
     /// </summary>
     public static AIAgent Create(IChatClient chatClient, IConfiguration config, ToolRegistry registry, ILoggerFactory loggerFactory,
         ToolAccessProvider? access = null, GuideTools? guide = null)
     {
         var policy = new ToolPolicy(config);
         var selection = config.GetSection("Tools:Selection").Get<ToolSelectionOptions>() ?? new();
-        var playbooks = config["Agent:Skills"] is { } skills
-            ? Playbook.LoadSkills(Path.Combine(AppContext.BaseDirectory, skills))
-            : Playbook.LoadDirectory(Path.Combine(AppContext.BaseDirectory, config["Agent:Playbooks"] ?? "Playbooks"));
+        var skills = Skill.LoadDirectory(Path.Combine(AppContext.BaseDirectory, config["Agent:Skills"] ?? "Skills"));
         var provider = new ToolContextProvider(
-            new ToolSelector(registry, policy, playbooks, selection),
+            new ToolSelector(registry, policy, skills, selection),
             registry,
             policy,
             access,

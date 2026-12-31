@@ -18,7 +18,8 @@ public sealed record AskRequest(
     string? Prompt,
     string? SessionId = null,
     ApprovalDecision? Approval = null,
-    InputAnswer? Input = null);
+    InputAnswer? Input = null,
+    bool InvestigationOnly = false);
 public sealed record ApprovalDecision(string RequestId, bool Approved);
 public sealed record InputAnswer(string RequestId, string Value);
 /// <summary>A tool call awaiting user approval, with the exact arguments that would run.</summary>
@@ -34,7 +35,7 @@ public sealed record InputRequest(
 public sealed record AskReply(string SessionId, string Reply, IReadOnlyList<ApprovalRequest>? Approvals = null,
     IReadOnlyList<InputRequest>? Inputs = null);
 
-/// <summary>HTTP API for the chat UI and console client: /api/info, /api/chat, /api/chat/stream, /api/sessions.</summary>
+/// <summary>HTTP API for the workbench: /api/info, /api/chat, /api/chat/stream, /api/sessions.</summary>
 public static partial class ChatEndpoints
 {
     private const string SessionItemKey = nameof(ChatSession);
@@ -118,9 +119,13 @@ public static partial class ChatEndpoints
 
         if (string.IsNullOrWhiteSpace(request.SessionId))
             session = await sessions.CreateAsync(owner, context.HttpContext.RequestAborted);
-
-        else if (!sessions.TryGet(request.SessionId, owner, out session))
-            return Results.NotFound(new { error = $"Unknown session '{request.SessionId}'." });
+        else
+        {
+            var existing = await sessions.GetAsync(request.SessionId, owner, context.HttpContext.RequestAborted);
+            if (existing is null)
+                return Results.NotFound(new { error = $"Unknown session '{request.SessionId}'." });
+            session = existing;
+        }
 
         context.HttpContext.Items[SessionItemKey] = session;
 
@@ -374,6 +379,15 @@ public static partial class ChatEndpoints
     private static async Task<Turn> PrepareTurnAsync(ChatSession session, AskRequest request, ToolRegistry registry, CancellationToken ct)
     {
         var turn = new Turn();
+        session.AgentSession.StateBag.SetValue(
+            ChatSession.InvestigationOnlyStateKey,
+            request.InvestigationOnly ? "readOnly" : "normal");
+        if (request.InvestigationOnly && (request.Approval is not null || request.Input is not null))
+        {
+            turn.Error = "Tool confirmations and workflow decisions are unavailable during a read-only investigation.";
+            return turn;
+        }
+
         if (request.Input is { } answer)
         {
             if (!session.PendingInputs.Remove(answer.RequestId, out var input))

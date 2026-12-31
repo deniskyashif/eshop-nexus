@@ -25,5 +25,15 @@ export class StatusHeader {
 
   toolCount = computed(() =>
     Object.values(this.info()?.servers ?? {}).reduce((count, tools) => count + tools.length, 0));
-  initials = computed(() => initials(this.userName() ?? ''));
+  /** Splits a display name such as "Bob Support (Support Agent)" into the name and job title. */
+  person = computed(() => {
+    const display = this.userName() ?? '';
+    const match = /^(.*?)\s*\(([^()]+)\)$/.exec(display);
+    return { name: match?.[1] || display, title: match?.[2] };
+  });
+  permissionSummary = computed(() => {
+    const count = this.roles().length;
+    return count ? `${count} permission${count === 1 ? '' : 's'}` : 'No app roles';
+  });
+  initials = computed(() => initials(this.person().name));
 }

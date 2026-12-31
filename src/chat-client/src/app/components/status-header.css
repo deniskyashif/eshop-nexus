@@ -8,6 +8,7 @@ header {
   border-radius: var(--wobble); box-shadow: var(--shadow-sm); transform: rotate(-4deg);
 }
 h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.product { margin-left: 4px; font-weight: 400; color: var(--muted); }
 .status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: .76rem; margin-top: 2px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .dot.ok { background: var(--ink); color: rgba(25, 25, 25, .35); animation: pulse 2s infinite; }
@@ -18,11 +19,21 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
 
 .actions { display: flex; align-items: center; gap: 10px; }
 .user { position: relative; }
-.avatar {
-  width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: .8rem; color: var(--paper);
-  background: var(--ink); border: 2px solid var(--ink);
+.account {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; text-align: left; color: var(--ink);
+  background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble-pill);
 }
-.avatar:hover { box-shadow: var(--shadow-sm); }
+.account:hover { box-shadow: var(--shadow-sm); }
+.avatar {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%;
+  font-weight: 700; font-size: .8rem; color: var(--paper); background: var(--ink);
+}
+.identity { display: flex; flex-direction: column; min-width: 0; max-width: 180px; line-height: 1.25; }
+.identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identity strong { font-size: .82rem; }
+.identity .muted { font-size: .72rem; }
+.caret { font-size: .7rem; color: var(--muted); }
+.caption { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .menu {
   position: absolute; right: 0; top: calc(100% + 10px); z-index: 30; width: 260px; padding: 14px;
   display: flex; flex-direction: column; gap: 10px; animation: rise .15s ease-out;
@@ -31,5 +42,6 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
 .roles { display: flex; flex-wrap: wrap; gap: 5px; }
 
 @media (max-width: 640px) {
-  .label { display: none; }
+  .label, .caret { display: none; }
+  .identity { max-width: 110px; }
 }

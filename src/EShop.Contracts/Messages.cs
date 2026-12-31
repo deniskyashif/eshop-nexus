@@ -5,7 +5,9 @@ public sealed record OrderReadyForFulfillment(
     string OrderId,
     string Sku,
     int Quantity,
-    string WarehouseId) : IEvent;
+    string WarehouseId,
+    DateOnly? RequestedDeliveryBy = null,
+    string? ReplacementReason = null) : IEvent;
 
 public sealed record OrderCancelled(string OrderId) : IEvent;
 public sealed record OrderDispatched(string OrderId) : IEvent;
@@ -25,7 +27,7 @@ public sealed record Confirmation(string OrderId, Guid OfferId, bool Confirmed) 
 public sealed record ReleaseHold(string OrderId, Guid OfferId) : ICommand;
 public sealed record HoldReleased(string OrderId, Guid OfferId) : IMessage;
 
-public sealed record WarehouseApprovalRequested(
+public sealed record ShippingExpenseApprovalRequested(
     string OrderId,
     Guid OfferId,
     string WarehouseId,

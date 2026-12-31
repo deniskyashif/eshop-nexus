@@ -15,6 +15,8 @@ var customers = host.MapGroup("/customers");
 customers.MapGet("", (CustomerApi api) => api.ListCustomers()).RequireRole(settings, "Customer.Read");
 customers.MapGet("/{id}", (CustomerApi api, string id) => api.GetCustomerProfile(id))
     .RequireRole(settings, "Customer.Read");
+customers.MapPost("", (CustomerApi api, CustomerRequest request) => api.CreateCustomer(request.Name))
+    .RequireRole(settings, "Customer.Write");
 customers.MapPost("/{id}/loyalty", (CustomerApi api, string id, string awardId, PointsRequest request) =>
     api.AwardGoodwillPoints(id, request.Points, awardId)).RequireRole(settings, "Customer.Loyalty");
 customers.MapPost("/{id}/interactions", (CustomerApi api, string id, InteractionRequest request) =>
@@ -24,6 +26,7 @@ await host.RunAsync();
 
 namespace EShop.Customer
 {
+    public sealed record CustomerRequest(string Name);
     public sealed record PointsRequest(int Points);
     public sealed record InteractionRequest(string Note);
 }

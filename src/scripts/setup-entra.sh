@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Creates (or updates) everything eShop.Nexus needs in a Microsoft Entra ID tenant:
-#   - API app registrations for the orchestrator and the Inventory, Orders and Customer MCP servers, with app roles
+#   - API app registrations for the orchestrator and the four MCP servers, with app roles
 #   - an SPA registration for the Angular chat client
 #   - consent for the orchestrator to call the MCP servers on behalf of users (OBO) and as itself (tool discovery)
-#   - consent for Orders to call Inventory and Customer on behalf of users (second OBO hop of the PlaceOrder workflow)
 #   - four demo users with different app role assignments
 #   - appsettings.Auth.json for every service (git-ignored), read when Auth:Mode=Entra
 # Safe to re-run: existing apps, roles, users and assignments are reused.
@@ -19,7 +18,7 @@ Usage: $0 [--prefix NAME] [--password PASSWORD] [--skip-users] [--rotate-secret]
   --prefix NAME        Display name prefix of the app registrations (default: "eShop Nexus")
   --password PASSWORD  Password for newly created demo users (default: generated and printed)
   --skip-users         Do not create users; only assign roles to users that already exist
-  --rotate-secret      Create new orchestrator and Orders client secrets even if user-secrets already has them
+  --rotate-secret      Create a new orchestrator client secret even if user-secrets already has one
 EOF
 }
 
@@ -57,7 +56,7 @@ graph_post() { az rest --method POST --url "$graph/$1" --headers Content-Type=ap
 # Prints the appId of the app registration with this display name, creating it if needed.
 ensure_app() {
     local name=$1 app_id
-    app_id=$(az ad app list --display-name "$name" --query "[0].appId" -o tsv)
+    app_id=$(az ad app list --filter "displayName eq '$name'" --query "[0].appId" -o tsv)
     if [[ -z "$app_id" ]]; then
         app_id=$(az ad app create --display-name "$name" --sign-in-audience AzureADMyOrg --query appId -o tsv)
         log "created app '$name' ($app_id)" >&2
@@ -140,19 +139,21 @@ fulfillment=$(ensure_app "$prefix Fulfillment")
 orchestrator=$(ensure_app "$prefix Orchestrator")
 spa=$(ensure_app "$prefix Chat")
 
+# Inventory.Reserve and Orders.Create are no longer assigned or checked. They stay defined because Entra rejects removing
+# an enabled app role, which would break re-running this script in a tenant that already has them.
 discover="Tools.Discover|Application|List the tools of this MCP server (orchestrator tool discovery)."
-PRE_AUTHORIZED="$orchestrator $orders" configure_api "$inventory" access_as_user "Access eShop Inventory as the signed-in user" \
+PRE_AUTHORIZED=$orchestrator configure_api "$inventory" access_as_user "Access eShop Inventory as the signed-in user" \
     "Inventory.Read|User|Read stock levels." \
-    "Inventory.Reserve|User|Reserve and release stock." \
+    "Inventory.Reserve|User|Unused; reservations are made by Fulfillment." \
     "$discover"
 PRE_AUTHORIZED=$orchestrator configure_api "$orders" access_as_user "Access eShop Orders as the signed-in user" \
     "Orders.Read|User|Read orders." \
-    "Orders.Create|User|Create orders." \
+    "Orders.Create|User|Unused; see Orders.Place." \
     "Orders.Cancel|User|Cancel pending orders." \
     "Orders.Fulfill|User|Advance order status (confirm, ship)." \
-    "Orders.Place|User|Place orders with the PlaceOrder workflow (reserve, create, ship, log)." \
+    "Orders.Place|User|Place orders and request replacements." \
     "$discover"
-PRE_AUTHORIZED="$orchestrator $orders" configure_api "$customer" access_as_user "Access eShop Customer as the signed-in user" \
+PRE_AUTHORIZED=$orchestrator configure_api "$customer" access_as_user "Access eShop Customer as the signed-in user" \
     "Customer.Read|User|Read customer profiles." \
     "Customer.Write|User|Create and update customers and log interactions." \
     "Customer.Loyalty|User|Award loyalty points." \
@@ -170,14 +171,10 @@ for api in "$inventory" "$orders" "$customer" "$fulfillment"; do
 done
 graph_patch "applications/$(object_id "$orchestrator")" "{\"requiredResourceAccess\":[${required%,}]}"
 
-# Orders hosts the PlaceOrder workflow: it requests access_as_user (delegated, for OBO) on Inventory and Customer.
-required=""
-for api in "$inventory" "$customer"; do
-    required+="{\"resourceAppId\":\"$api\",\"resourceAccess\":[{\"id\":\"$(scope_id "$api" access_as_user)\",\"type\":\"Scope\"}]},"
-done
-graph_patch "applications/$(object_id "$orders")" "{\"requiredResourceAccess\":[${required%,}]}"
+# Orders calls no other API. Clears the permissions requested by earlier versions of this script.
+graph_patch "applications/$(object_id "$orders")" '{"requiredResourceAccess":[]}'
 
-# The chat SPA: redirect sign-in at the Angular dev server; it requests Chat.Access on the orchestrator.
+# The chat SPA: redirect sign-in at the workbench; it requests Chat.Access on the orchestrator.
 graph_patch "applications/$(object_id "$spa")" "{
     \"spa\": {\"redirectUris\": [\"$spa_redirect\"]},
     \"requiredResourceAccess\": [{\"resourceAppId\":\"$orchestrator\",\"resourceAccess\":[{\"id\":\"$(scope_id "$orchestrator" Chat.Access)\",\"type\":\"Scope\"}]}]
@@ -198,10 +195,6 @@ for pair in "$inventory:$inventory_sp" "$orders:$orders_sp" "$customer:$customer
     assign_role servicePrincipals "$orchestrator_sp" "$api" "$api_sp" Tools.Discover
 done
 log "orchestrator may call the MCP servers on behalf of users and discover their tools"
-for api_sp in "$inventory_sp" "$customer_sp"; do
-    grant_delegated "$orders_sp" "$api_sp" access_as_user
-done
-log "Orders may call Inventory and Customer on behalf of users (PlaceOrder)"
 
 printf '\nDemo users\n'
 if [[ -z "$password" ]] && ! $skip_users; then
@@ -211,10 +204,10 @@ fi
 
 # user|display name|roles (Server:Role ...)
 users=(
-    "alice|Alice Manager (Store Manager)|Inventory:Inventory.Read Inventory:Inventory.Reserve Orders:Orders.Read Orders:Orders.Create Orders:Orders.Cancel Orders:Orders.Fulfill Orders:Orders.Place Customer:Customer.Read Customer:Customer.Write Customer:Customer.Loyalty Fulfillment:Fulfillment.Read Fulfillment:Fulfillment.Approve"
+    "alice|Alice Manager (Store Manager)|Inventory:Inventory.Read Orders:Orders.Read Orders:Orders.Cancel Orders:Orders.Fulfill Orders:Orders.Place Customer:Customer.Read Customer:Customer.Write Customer:Customer.Loyalty Fulfillment:Fulfillment.Read Fulfillment:Fulfillment.Approve"
     "bob|Bob Support (Support Agent)|Inventory:Inventory.Read Orders:Orders.Place Orders:Orders.Read Orders:Orders.Cancel Customer:Customer.Read Customer:Customer.Write Customer:Customer.Loyalty Fulfillment:Fulfillment.Read"
-    "carol|Carol Warehouse (Warehouse Clerk)|Inventory:Inventory.Read Inventory:Inventory.Reserve Orders:Orders.Read Orders:Orders.Fulfill"
-    "dave|Dave Analyst (Read-only Analyst)|Inventory:Inventory.Read Orders:Orders.Read Customer:Customer.Read"
+    "carol|Carol Warehouse (Warehouse Clerk)|Inventory:Inventory.Read Orders:Orders.Read Orders:Orders.Fulfill Fulfillment:Fulfillment.Read"
+    "dave|Dave Analyst (Read-only Analyst)|Inventory:Inventory.Read Orders:Orders.Read Customer:Customer.Read Fulfillment:Fulfillment.Read"
 )
 created_users=()
 for entry in "${users[@]}"; do
@@ -243,7 +236,7 @@ for entry in "${users[@]}"; do
 done
 
 printf '\nSettings\n'
-secret_file="$src/EShop.Orchestrator/appsettings.Auth.json"
+settings_file="$src/EShop.Orchestrator/appsettings.Auth.json"
 
 # Client secrets live in dotnet user-secrets, never in appsettings files.
 get_user_secret() {
@@ -277,40 +270,11 @@ EOF
     log "wrote $1/appsettings.Auth.json"
 }
 write_server_settings EShop.Inventory "$inventory"
+write_server_settings EShop.Orders "$orders"
 write_server_settings EShop.Customer "$customer"
 write_server_settings EShop.Fulfillment "$fulfillment"
 
-# Orders also needs a client secret and the audiences of Inventory and Customer for the PlaceOrder OBO calls.
-orders_file="$src/EShop.Orders/appsettings.Auth.json"
-orders_secret=""
-if ! $rotate_secret; then
-    orders_secret=$(get_user_secret EShop.Orders)
-fi
-if [[ -z "$orders_secret" ]]; then
-    orders_secret=$(az ad app credential reset --id "$orders" --display-name "eshop-nexus-local" --years 1 --append --query password -o tsv)
-    log "created a new Orders client secret (valid for one year)"
-fi
-set_user_secret EShop.Orders "$orders_secret"
-log "stored the Orders client secret in user-secrets"
-cat >"$orders_file" <<EOF
-{
-  "AzureAd": {
-    "Instance": "https://login.microsoftonline.com/",
-    "TenantId": "$tenant_id",
-    "ClientId": "$orders"
-  },
-  "Auth": {
-    "Servers": {
-      "Inventory": "api://$inventory",
-      "Customer": "api://$customer"
-    }
-  }
-}
-EOF
-chmod 600 "$orders_file"
-log "wrote EShop.Orders/appsettings.Auth.json "
-
-cat >"$secret_file" <<EOF
+cat >"$settings_file" <<EOF
 {
   "AzureAd": {
     "Instance": "https://login.microsoftonline.com/",
@@ -329,7 +293,7 @@ cat >"$secret_file" <<EOF
   }
 }
 EOF
-chmod 600 "$secret_file"
+chmod 600 "$settings_file"
 log "wrote EShop.Orchestrator/appsettings.Auth.json (git-ignored)"
 
 printf '\nDone. Start the demo with Entra ID auth:\n  Demo__Auth=Entra dotnet run --project src/EShop.AppHost\n'
@@ -337,4 +301,4 @@ printf 'Sign in at %s as nexus-alice|bob|carol|dave@%s.\n' "$spa_redirect" "$dom
 if [[ ${#created_users[@]} -gt 0 && "${generated_password:-false}" == true ]]; then
     printf 'Password of the new users: %s\n' "$password"
 fi
-printf 'Console client: az login as a demo user, then the client gets a token with az account get-access-token.\n'
+printf 'To call the API from a terminal: az account get-access-token --scope api://%s/Chat.Access\n' "$orchestrator"

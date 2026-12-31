@@ -35,9 +35,15 @@
       @if (signInError(); as err) { <p class="bad">{{ err }}</p> }
     </section>
   } @else {
+  @if (investigationOnly()) {
+    <div class="investigation-mode" role="status">
+      Read-only investigation · actions are disabled
+      <button type="button" class="btn btn-ghost" (click)="endInvestigation()">End investigation</button>
+    </div>
+  }
   <main #scroller>
     @if (hasInbox()) {
-      <app-work-inbox (investigate)="fillDraft($event)" />
+      <app-work-inbox (investigate)="startInvestigation($event.prompt)" />
     }
     @if (messages().length === 0 && !busy()) {
       <app-starter-chips [servers]="info()?.servers" [userName]="auth.user()?.name ?? null" (pick)="pickStarter($event)" />

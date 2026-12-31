@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Approval, Input, Message, humanize, splitTool } from '../ui';
 
-/** Human-in-the-loop cards: workflow approval, workflow input and permission denied. */
+/** Human-in-the-loop cards: tool confirmation, workflow input and permission denied. */
 @Component({
   selector: 'app-approval-card',
   imports: [FormsModule],

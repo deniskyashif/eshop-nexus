@@ -27,7 +27,7 @@ public sealed class GuideTools
         Prefer live tools over docs for current state; the docs explain why and how. Answer only from tool results,
         cite file paths (e.g. src/EShop.Orchestrator/Tools/ToolRegistry.cs) and doc sections, and keep answers
         structured and concise for a developer. For a broad "how does this work" question give a short guided tour:
-        components, a chat turn, MCP tools, auth, the PlaceOrder workflow, then suggest follow-up questions.
+        components, a chat turn, MCP tools, auth, the durable fulfillment saga, then suggest follow-up questions.
         When a diagram helps, use a fenced ```mermaid block (flowchart or sequenceDiagram); the chat renders it.
         Prefer reusing a diagram from the docs. Keep new ones small (at most 12 nodes), use simple node ids
         (letters and digits) and put labels with spaces or punctuation in double quotes, e.g. A["Orchestrator /api"].
@@ -38,7 +38,7 @@ public sealed class GuideTools
     [
         "architecture", "architect", "design", "how", "why", "explain", "learn", "understand", "internal",
         "poc", "nexus", "orchestrator", "agent", "maf", "framework", "llm", "model", "prompt", "instruction",
-        "mcp", "server", "tool", "catalog", "meta", "annotation", "playbook", "workflow", "executor", "continuation",
+        "mcp", "server", "tool", "catalog", "meta", "annotation", "skill", "workflow", "executor", "continuation",
         "auth", "authentication", "authorization", "permission", "role", "token", "jwt", "entra", "obo", "access",
         "session", "stream", "approval", "code", "implement", "implemented", "file", "flow", "guide", "tour"
     ];
@@ -173,7 +173,7 @@ public sealed class GuideTools
     {
         var text = new StringBuilder()
             .AppendLine("# eShop.Nexus (live)")
-            .AppendLine("Chat UI (Angular) / console client -> Orchestrator /api (one MAF ChatClientAgent) " +
+            .AppendLine("Workbench (Angular) -> Orchestrator /api (one MAF ChatClientAgent) " +
                 "-> MCP servers over Streamable HTTP. Each MCP server owns its tools and enforces its own roles.")
             .AppendLine($"- LLM backend: {llmName}")
             .AppendLine($"- Auth mode: {authMode}")
@@ -281,7 +281,7 @@ public sealed class GuideTools
     }
 
     private static string FindCode(
-        [Description("Concept or area, e.g. 'tool selection', 'on-behalf-of', 'paused runs', 'auth', 'mcp'.")]
+        [Description("Concept or area, e.g. 'tool selection', 'on-behalf-of', 'sessions', 'auth', 'mcp'.")]
         string query)
     {
         var terms = Tokenizer.Tokenize(query).ToHashSet();

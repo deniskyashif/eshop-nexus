@@ -1,5 +1,5 @@
 import { Component, DestroyRef, inject, output, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, formatDate } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,6 +10,7 @@ interface Offer {
   offerId: string;
   warehouseId: string;
   extraCost: number;
+  requestedDeliveryBy?: string | null;
   expiresAt: string;
 }
 
@@ -18,6 +19,7 @@ interface Offer {
   imports: [DatePipe],
   template: `
     @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+    @if (pending().length) { <h2>Work inbox ({{ pending().length }})</h2> }
     @for (offer of pending(); track offer.offerId) {
       <section class="glass" aria-live="polite">
         <header>
@@ -26,14 +28,17 @@ interface Offer {
             <path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4Z" /><path d="M10 21q2 2 4 0" />
             <path d="M3 5 1.5 3.5M21 5l1.5-1.5" />
           </svg>
-          <strong>{{ offer.orderId }} · Warehouse approval</strong>
+          <strong>{{ offer.orderId }} · Shipping</strong>
         </header>
         <div class="detail">
           <span>{{ offer.warehouseId }} · €{{ offer.extraCost }} additional shipping</span>
+          @if (offer.requestedDeliveryBy) {
+            <span>Delivery needed by {{ offer.requestedDeliveryBy | date:'EEE, MMM d' }}</span>
+          }
           <span class="expires">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-            Expires {{ offer.expiresAt | date:'shortTime' }}
+            Hold expires at {{ offer.expiresAt | date:'shortTime' }}
           </span>
         </div>
         <div class="actions">
@@ -46,6 +51,7 @@ interface Offer {
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: 16px; }
+    h2 { margin: 0; font-size: 1rem; }
     section { padding-bottom: 16px; animation: rise .2s ease-out; }
     header {
       display: flex; align-items: center; gap: 12px; padding: 12px 18px 10px; font-size: 1.1rem;
@@ -66,11 +72,11 @@ export class WorkInbox {
   pending = signal<Offer[]>([]);
   saving = signal(false);
   notice = signal('');
-  investigate = output<string>();
+  investigate = output<{ prompt: string; investigationOnly: true }>();
 
   constructor() {
     const hub = new HubConnectionBuilder().withUrl('/work-updates').withAutomaticReconnect().build();
-    hub.on('changed', () => this.reload.next());
+    hub.on('WorkChanged', () => this.reload.next());
     hub.onreconnected(() => this.reload.next());
     void hub.start().catch(() => {}); // The durable inbox also refreshes after missed pushes.
     inject(DestroyRef).onDestroy(() => void hub.stop());
@@ -85,7 +91,13 @@ export class WorkInbox {
   }
 
   ask(offer: Offer) {
-    this.investigate.emit(`For ${offer.orderId}, can we deliver before Monday for less than €${offer.extraCost}?`);
+    const deadline = offer.requestedDeliveryBy
+      ? ` by ${formatDate(offer.requestedDeliveryBy, 'EEE, MMM d', 'en-US')}`
+      : '';
+    this.investigate.emit({
+      prompt: `For ${offer.orderId}, can we deliver${deadline} for less than €${offer.extraCost}?`,
+      investigationOnly: true
+    });
   }
 
   decide(offer: Offer, approved: boolean) {
@@ -95,7 +107,7 @@ export class WorkInbox {
       this.notice.set(`${offer.orderId}: ${message}`);
       this.reload.next();
     };
-    this.http.post(`/api/work/${offer.offerId}/${approved}`, {}).subscribe({
+    this.http.post(`/api/work/${offer.offerId}/${approved ? 'approve' : 'decline'}`, {}).subscribe({
       next: () => done('Decision submitted. Check fulfillment for the outcome.'),
       error: () => done('Decision not confirmed. Refreshing pending offers.')
     });

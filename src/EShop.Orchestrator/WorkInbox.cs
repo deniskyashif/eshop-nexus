@@ -1,32 +1,66 @@
+using System.Net;
+using EShop.Orchestrator.Auth;
 using EShop.Nexus;
-using EShop.Orchestrator.Tools;
 
 namespace EShop.Orchestrator;
 
 internal static class WorkInbox
 {
-    public static void MapWorkInbox(this WebApplication app, ToolRegistry registry, AuthSettings auth)
+    public static void MapWorkInbox(
+        this WebApplication app,
+        AuthSettings auth,
+        IDownstreamTokenProvider? tokens,
+        IHttpClientFactory clients)
     {
         var group = app.MapGroup("/api/work");
         if (auth.Enabled)
             group.RequireAuthorization();
 
-        async Task<IResult> Call(string tool, Dictionary<string, object?> args, CancellationToken ct)
+        group.MapGet("", async (HttpContext context, CancellationToken ct) =>
+            await Call(context, HttpMethod.Get, "/pending-approvals", auth, tokens, clients, ct));
+        group.MapPost("/{offerId:guid}/{action:regex(^(approve|decline)$)}", async (
+            HttpContext context,
+            Guid offerId,
+            string action,
+            CancellationToken ct) =>
+            await Call(
+                context,
+                HttpMethod.Post,
+                $"/shipping-offers/{offerId}/{action}",
+                auth,
+                tokens,
+                clients,
+                ct));
+    }
+
+    private static async Task<IResult> Call(
+        HttpContext context,
+        HttpMethod method,
+        string path,
+        AuthSettings auth,
+        IDownstreamTokenProvider? tokens,
+        IHttpClientFactory clients,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (auth.Enabled)
         {
-            var result = await registry.CallAsync("Fulfillment", tool, args, ct);
-            if (!result.IsError)
-                return Results.Content(result.Text, "application/json");
-            return result.Text.StartsWith("Forbidden:", StringComparison.Ordinal)
-                ? Results.StatusCode(403)
-                : Results.Problem(statusCode: 409, detail: result.Text);
+            if (tokens is null || context.User.Identity?.IsAuthenticated != true)
+                return Results.Unauthorized();
+            var token = await tokens.GetUserTokenAsync(context.User, "Fulfillment", cancellationToken);
+            request.Headers.Authorization = new("Bearer", token);
         }
 
-        group.MapGet("", (CancellationToken ct) => Call("ListPendingApprovals", [], ct));
-        group.MapPost("/{offerId:guid}/{approved:bool}", (Guid offerId, bool approved, CancellationToken ct) =>
-            Call("DecideWarehouseChange", new()
-            {
-                ["offerId"] = offerId,
-                ["approved"] = approved
-            }, ct));
+        using var response = await clients.CreateClient("FulfillmentWork").SendAsync(request, cancellationToken);
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
+        if (response.IsSuccessStatusCode)
+            return Results.Content(content, contentType, statusCode: (int)response.StatusCode);
+
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: content);
+        return Results.Problem(statusCode: (int)response.StatusCode, detail: content);
     }
 }

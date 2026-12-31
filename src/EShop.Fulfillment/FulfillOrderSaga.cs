@@ -8,6 +8,7 @@ public sealed class FulfillOrderData : ContainSagaData
     public string OrderId { get; set; } = "";
     public string Sku { get; set; } = "";
     public int Quantity { get; set; }
+    public DateOnly? RequestedDeliveryBy { get; set; }
     public Guid OfferId { get; set; }
 }
 
@@ -25,8 +26,6 @@ public sealed class FulfillOrderSaga(
     IHandleMessages<OrderDispatched>,
     IHandleTimeouts<OfferTimeout>
 {
-    private const decimal Allowance = 20m;
-
     protected override void ConfigureHowToFindSaga(SagaPropertyMapper<FulfillOrderData> mapper) =>
         mapper.MapSaga(x => x.OrderId)
             .ToMessage<OrderReadyForFulfillment>(x => x.OrderId)
@@ -67,13 +66,16 @@ public sealed class FulfillOrderSaga(
         }
         Data.Sku = message.Sku;
         Data.Quantity = message.Quantity;
+        Data.RequestedDeliveryBy = message.RequestedDeliveryBy;
+        row.RequestedDeliveryBy = message.RequestedDeliveryBy;
+        row.ReplacementReason = message.ReplacementReason;
         await TryWarehouse(row, message.WarehouseId, context);
     }
 
     private async Task TryWarehouse(Progress row, string warehouse, IMessageHandlerContext context)
     {
         row.WarehouseId = warehouse;
-        row.ExtraCost = warehouse == "AMS-01" ? 45m : 0m;
+        row.ExtraCost = ShippingPolicy.ExtraCost(warehouse);
         row.OfferId = Data.OfferId = Guid.NewGuid();
         row.ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(configuration.GetValue("HoldSeconds", 1800));
         await Save(row, "Reserving", context);
@@ -100,13 +102,13 @@ public sealed class FulfillOrderSaga(
                 await Refer(row, context);
             return;
         }
-        if (row.ExtraCost <= Allowance)
+        if (row.ExtraCost <= ShippingPolicy.AllowanceFor(row.ReplacementReason))
         {
             await Confirm(row, context);
             return;
         }
         await Save(row, "AwaitingApproval", context);
-        await context.Publish(new WarehouseApprovalRequested(
+        await context.Publish(new ShippingExpenseApprovalRequested(
             row.OrderId,
             row.OfferId,
             row.WarehouseId,

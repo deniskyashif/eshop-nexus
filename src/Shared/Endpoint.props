@@ -2,7 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../EShop.ServiceDefaults/EShop.ServiceDefaults.csproj" />
     <ProjectReference Include="../EShop.Contracts/EShop.Contracts.csproj" />
-    <PackageReference Include="NServiceBus.Transport.PostgreSql" Version="9.3.0" />
+    <PackageReference Include="NServiceBus.RabbitMQ" Version="11.2.2" />
     <PackageReference Include="NServiceBus.Persistence.Sql" Version="9.1.1" />
     <PackageReference Include="NServiceBus.Persistence.Sql.TransactionalSession" Version="9.1.1" />
     <PackageReference Include="NServiceBus.Extensions.Hosting" Version="4.1.0" />

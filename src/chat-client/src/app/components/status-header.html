@@ -7,7 +7,7 @@
       </svg>
     </div>
     <div>
-      <h1>eShop Nexus</h1>
+      <h1>eShop Nexus <span class="product">Workbench</span></h1>
       <div class="status" role="status">
         @if (!online()) {
           <span class="dot bad"></span><span class="bad-text">Orchestrator unreachable</span>
@@ -43,11 +43,23 @@
     }
     @if (userName(); as name) {
       <div class="user">
-        <button type="button" class="avatar" (click)="menuOpen.set(!menuOpen())" [attr.aria-expanded]="menuOpen()"
-          [title]="name">{{ initials() }}</button>
+        <button type="button" class="account" (click)="menuOpen.set(!menuOpen())" [attr.aria-expanded]="menuOpen()"
+          [title]="'Signed in as ' + name">
+          <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+          <span class="identity">
+            <strong>{{ person().name }}</strong>
+            <span class="muted">{{ person().title ?? permissionSummary() }}</span>
+          </span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
         @if (menuOpen()) {
           <div class="menu glass">
-            <div class="who">{{ name }}</div>
+            <div>
+              <div class="caption">Signed in as</div>
+              <div class="who">{{ person().name }}</div>
+              @if (person().title; as title) { <div class="muted">{{ title }}</div> }
+            </div>
+            <div class="caption">Permissions</div>
             <div class="roles">
               @for (r of roles(); track r) { <span class="chip">{{ r }}</span> }
               @empty { <span class="muted">No app roles</span> }

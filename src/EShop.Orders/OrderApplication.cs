@@ -36,7 +36,8 @@ internal static class OrderApplication
                 request.WarehouseId);
             return Results.Accepted($"/orders/{order.OrderId}", order);
         }).RequireRole(auth, "Orders.Place");
-        orders.MapPost("/{id}/replacement", (OrdersApi api, string id) => api.RequestReplacement(id))
+        orders.MapPost("/{id}/replacement", (OrdersApi api, string id, ReplacementRequest request) =>
+            api.RequestReplacement(id, request.Product, request.RequestedDeliveryBy))
             .RequireRole(auth, "Orders.Place");
         orders.MapPost("/{id}/cancel", (OrdersApi api, string id) => api.CancelOrder(id))
             .RequireRole(auth, "Orders.Cancel");
@@ -47,8 +48,16 @@ internal static class OrderApplication
     }
 }
 
-public sealed record Order(string OrderId, string CustomerId, string Sku, int Quantity, string Status,
-    string WarehouseId);
+public sealed record ReplacementRequest(string? Product, DateOnly? RequestedDeliveryBy);
+
+public sealed record Order(
+    string OrderId,
+    string CustomerId,
+    string Sku,
+    int Quantity,
+    string Status,
+    string WarehouseId,
+    DateOnly? RequestedDeliveryBy = null);
 
 public sealed class OrdersDb(DbContextOptions<OrdersDb> options) : DbContext(options)
 {
@@ -72,10 +81,12 @@ public sealed class OrdersApi(
 {
     [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Read")]
     [McpServerTool(Name = "ListOrders", ReadOnly = true)]
+    [Description("List all orders with their status, product and warehouse.")]
     public Task<Order[]> ListOrders() => db.Orders.OrderBy(x => x.OrderId).ToArrayAsync();
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Read")]
     [McpServerTool(Name = "GetOrderDetails", ReadOnly = true)]
+    [Description("Retrieve an order by its order number, e.g. ORD-8472.")]
     public async Task<Order> GetOrderDetails(string orderId) =>
         await db.Orders.FindAsync(orderId) ?? throw DomainError.NotFound("Order not found.");
 
@@ -96,17 +107,28 @@ public sealed class OrdersApi(
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Place")]
     [McpServerTool(Name = "RequestReplacement", Destructive = false)]
-    [Description("Request a replacement for a damaged order. Fulfillment checks stock and obtains any approval.")]
-    public async Task<Order> RequestReplacement(string orderId)
+    [Description("Request a replacement for a damaged order with an optional product and requested delivery date. " +
+        "Fulfillment checks stock and obtains any approval.")]
+    public async Task<Order> RequestReplacement(
+        string orderId,
+        string? product = null,
+        DateOnly? requestedDeliveryBy = null)
     {
+        if (requestedDeliveryBy < DateOnly.FromDateTime(DateTime.UtcNow))
+            throw DomainError.BadRequest("The requested delivery date is in the past.");
         await db.Begin(session);
         var order = await GetOrderDetails(orderId);
         if (order.Status != "Damaged")
             throw DomainError.Conflict("Only damaged orders can start replacement.");
-        return await Submit(order with { Status = "Accepted" });
+        return await Submit(order with
+        {
+            Sku = string.IsNullOrWhiteSpace(product) ? order.Sku : product,
+            RequestedDeliveryBy = requestedDeliveryBy,
+            Status = "Accepted"
+        }, replacementReason: order.Status);
     }
 
-    private async Task<Order> Submit(Order order)
+    private async Task<Order> Submit(Order order, string? replacementReason = null)
     {
         var entry = db.Orders.Local.FindEntry(order.OrderId)!;
         entry.Property("SubmittedBy").CurrentValue = http.HttpContext?.User.UserId() ?? "anonymous";
@@ -114,12 +136,15 @@ public sealed class OrdersApi(
             order.OrderId,
             order.Sku,
             order.Quantity,
-            order.WarehouseId));
+            order.WarehouseId,
+            order.RequestedDeliveryBy,
+            replacementReason));
         return await Commit(order);
     }
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Cancel")]
     [McpServerTool(Name = "CancelOrder", Destructive = true)]
+    [Description("Cancel an order that has not shipped. Reserved stock is released automatically.")]
     public async Task<Order> CancelOrder(string orderId)
     {
         await db.Begin(session);
@@ -132,6 +157,7 @@ public sealed class OrdersApi(
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Fulfill")]
     [McpServerTool(Name = "ShipOrder", Destructive = true)]
+    [Description("Dispatch an order that is ReadyForDispatch.")]
     public async Task<Order> ShipOrder(string orderId)
     {
         await db.Begin(session);

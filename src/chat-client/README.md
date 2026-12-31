@@ -1,19 +1,22 @@
-# Chat client
+# Workbench
 
-Angular UI for eShop.Nexus. From this directory:
+Angular UI for eShop.Nexus. Requires Node.js 22.22.3+, 24.15+ or 26+ with npm; the Angular CLI is installed
+with the npm packages.
+
+From the repository root, launch the complete demo with:
 
 ```sh
-npm ci
-npm start
+dotnet run --project src/EShop.AppHost
 ```
 
-Open http://localhost:4200. Launch the whole demo with `dotnet run --project ../EShop.AppHost`.
+Open http://localhost:4200.
 
-The dev server proxies `/api` to `ORCHESTRATOR_URL` (default http://localhost:5100).
+The development server proxies `/api` and `/work-updates` to `ORCHESTRATOR_URL`, which the AppHost sets
+(see `proxy.conf.js`).
 Chat uses NDJSON progress events and retains a server-side conversation until
 you choose **New chat**. The service also provides `send()` for JSON chat requests.
 
-`npm run build` creates the production bundle under `dist/`. Router and Prettier
-are available; editor-specific `.vscode/` settings are ignored by git.
+The AppHost runs `npm install` and `npm start`, so source changes reload in the browser. Editor-specific `.vscode/`
+settings are ignored by git.
 
 See [the demo README](../README.md) for configuration and example prompts.

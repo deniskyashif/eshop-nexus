@@ -9,6 +9,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" Version="1.24.0" />
+    <PackageReference Include="NServiceBus.RabbitMQ" Version="11.2.2" />
+    <PackageReference Include="NServiceBus.Extensions.Hosting" Version="4.1.0" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.10.0" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.10.1" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
@@ -20,7 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../EShop.ServiceDefaults/EShop.ServiceDefaults.csproj" />
-    <None Update="Playbooks/**;Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../EShop.Contracts/EShop.Contracts.csproj" />
+    <None Update="Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
     <!-- Learning mode (Guide_ tools) reads the design docs at runtime. -->
     <None Include="../../doc/ARCHITECTURE.md;../../doc/walkthroughs/*.md" Link="Guide/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

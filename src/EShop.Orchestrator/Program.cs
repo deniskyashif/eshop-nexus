@@ -19,13 +19,44 @@ var auth = builder.AddOrchestratorAuth();
 var (chatClient, llmName) = LlmSetup.Create(config);
 using var chatClientLifetime = chatClient;
 
+builder.Services.AddSignalR();
+var rabbitConnection = config["RABBITMQ_URI"]
+    ?? throw new InvalidOperationException("The RabbitMQ URI is missing.");
+var rabbitManagementUrl = config["RabbitMQ:ManagementUrl"]
+    ?? throw new InvalidOperationException("The RabbitMQ management URL is missing.");
+var messaging = new EndpointConfiguration("Orchestrator");
+messaging.UseSerialization<SystemJsonSerializer>();
+messaging.LimitMessageProcessingConcurrencyTo(1);
+messaging.UseTransport(new RabbitMQTransport(
+    RoutingTopology.Conventional(QueueType.Quorum),
+    rabbitConnection)
+{
+    TransportTransactionMode = TransportTransactionMode.ReceiveOnly,
+    ManagementApiConfiguration = new(rabbitManagementUrl)
+});
+builder.Services.AddTransient<WorkChangedHandler>();
+messaging.EnableInstallers();
+builder.Services.AddNServiceBusEndpoint(messaging);
+
+builder.Services.AddHttpClient("FulfillmentWork", client =>
+{
+    var baseUrl = config["Fulfillment:BaseUrl"]
+        ?? throw new InvalidOperationException("The Fulfillment HTTP base URL is missing.");
+    client.BaseAddress = new Uri(baseUrl);
+});
+
 var app = builder.Build();
 app.MapHealthChecks("/health");
+app.MapHub<WorkUpdatesHub>("/work-updates");
 
 // Tool catalog: namespaced MCP tools from every configured server; workflows are tools of the server that owns them.
 // With auth on, every MCP request carries the current user's token (or the orchestrator's own for discovery).
 using var startupTimeout = new CancellationTokenSource(NexusAgent.RequestTimeout);
-await using var registry = await ToolRegistry.ConnectAsync(config, app.Logger, startupTimeout.Token, AuthSetup.McpHandlers(app.Services));
+await using var registry = await ToolRegistry.ConnectAsync(
+    config,
+    app.Logger,
+    startupTimeout.Token,
+    AuthSetup.McpHandlers(app.Services));
 
 var access = new ToolAccessProvider(auth, app.Services.GetService<IDownstreamTokenProvider>(),
     app.Services.GetRequiredService<IHttpContextAccessor>(), registry, app.Logger);
@@ -43,12 +74,24 @@ var guide = config.GetValue("Guide:Enabled", true)
     : null;
 
 // One shared MAF agent; each chat session holds its own AgentSession (conversation history).
-var agent = NexusAgent.Create(chatClient, config, registry, app.Services.GetRequiredService<ILoggerFactory>(), access, guide);
-var sessions = new SessionStore(agent, registry);
+var agent = NexusAgent.Create(
+    chatClient,
+    config,
+    registry,
+    app.Services.GetRequiredService<ILoggerFactory>(),
+    access,
+    guide);
+var sessionConnection = config.GetConnectionString("eshop")
+    ?? throw new InvalidOperationException("The session database connection string is missing.");
+var sessions = new SessionStore(sessionConnection, agent, registry);
+await sessions.InitializeAsync(startupTimeout.Token);
 
 app.MapAuthApi(auth);
 if (config["Mcp:Fulfillment"] is not null)
-    app.MapWorkInbox(registry, auth);
+    app.MapWorkInbox(
+        auth,
+        app.Services.GetService<IDownstreamTokenProvider>(),
+        app.Services.GetRequiredService<IHttpClientFactory>());
 app.MapChatApi(sessions, llmName, registry, access, auth, app.Logger, guide);
 
 await app.RunAsync();

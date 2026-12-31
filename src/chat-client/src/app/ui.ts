@@ -92,10 +92,8 @@ export function stepServers(steps: readonly Step[]): string[] {
 export interface Starter { icon: string; label: string; prompt: string; tool: string; send: boolean; }
 
 export const STARTERS: Starter[] = [
-  { icon: '🔎', label: 'Investigate damaged desk', tool: 'FindAlternatives', send: true,
-    prompt: 'Investigate ORD-8472. Emma\'s desk was damaged and she needs one before Monday. Compare delivery and collection options.' },
-  { icon: '🚚', label: 'Request replacement', tool: 'RequestReplacement', send: true,
-    prompt: 'Request a replacement for ORD-8472 and award Emma 100 goodwill points for the inconvenience.' },
+  { icon: '🔎', label: 'Investigate an order', prompt: 'Investigate order ', tool: 'GetOrderDetails', send: false },
+  { icon: '🚚', label: 'Request a replacement', prompt: 'Request a replacement for order ', tool: 'RequestReplacement', send: false },
   { icon: '📋', label: 'Show pending orders', prompt: 'Show me all pending orders.', tool: 'ListOrders', send: true },
   { icon: '📦', label: 'List inventory', prompt: 'List current inventory across warehouses.', tool: 'ListInventory', send: true },
   { icon: '🔎', label: 'Check stock for a SKU', prompt: 'Check the stock level for SKU ', tool: 'GetStockLevel', send: false },

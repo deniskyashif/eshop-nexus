@@ -103,11 +103,9 @@ orchestrator is acting for. The services' REST routes require the same roles as 
 
 ## Try these prompts
 
-See the [delayed desk scenario](../doc/walkthroughs/durable-fulfillment.md#run-the-scenario). Starter prompts:
-
-- **Overview:** Show my customers, inventory and orders.
-- **Investigate:** Emma's desk on ORD-8472 was damaged. What could she get before Monday?
-- **Replace:** Request a replacement for ORD-8472 and award Emma 100 goodwill points.
+See the [scenarios](../README.md#try-it-scenarios), and the
+[delayed desk walkthrough](../doc/walkthroughs/durable-fulfillment.md#run-the-scenario) for what happens behind the
+first one.
 
 ## Learning mode
 

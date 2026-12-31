@@ -8,11 +8,10 @@ See [durable fulfillment](../doc/walkthroughs/durable-fulfillment.md) for the sc
 
 ## Run
 
-Install the [prerequisites](../README.md#prerequisites): the .NET 10 SDK, Node.js, Docker and, for the default local
-model, Ollama. With Docker and Ollama running, start from the repository root:
+Install the [prerequisites](../README.md#prerequisites) and [configure the model](../README.md#configure-the-model).
+With Docker running, start from the repository root:
 
 ```sh
-ollama pull qwen3:1.7b    # once
 dotnet run --project src/EShop.AppHost
 ```
 
@@ -26,7 +25,7 @@ PostgreSQL only for the lifetime of that run.
 | `Demo__Auth` | `Development` (default), `None` or `Entra` |
 | `Demo__NoUi=true` | Skip the Angular app |
 | `Demo__HoldSeconds` | How long a warehouse-change offer waits for a decision |
-| `Llm__Backend` | `Ollama` (default), `OpenAI` or `Azure` |
+| `Llm__Model`, `Llm__ApiKey`, `Llm__Endpoint` | The language model, see below |
 
 ## Configuration
 
@@ -34,16 +33,15 @@ The AppHost assigns fixed ports (workbench 4200, orchestrator 5100, inventory 51
 fulfillment 5104) and passes
 the MCP URLs to the orchestrator as `Mcp__{Server}`.
 
-`Llm:Backend` selects the model backend. The orchestrator reads the settings below from its `appsettings.json` and user
-secrets, with AppHost environment variables taking precedence.
-Azure uses the Responses API with `low` reasoning effort and no server-side response storage, so the
-deployment must be a reasoning model. Ollama uses Chat Completions.
+The orchestrator calls OpenAI or Azure OpenAI through the Responses API, with `low` reasoning effort and no
+server-side response storage. The model must be a reasoning model that supports tool calling. Servers that offer only
+Chat Completions aren't supported.
 
-| Backend | Settings | Connection |
+| Setting | OpenAI | Azure OpenAI |
 |---|---|---|
-| `Ollama` | `Llm:Ollama:Endpoint`, `Model` | OpenAI-compatible endpoint, dummy credential; defaults to `http://localhost:11434/v1` and `qwen3:1.7b` |
-| `OpenAI` | `Llm:OpenAI:Model`, `ApiKey`, `Endpoint` | OpenAI itself, or a compatible server when `Endpoint` is set (the key is then optional) |
-| `Azure` | `Llm:Azure:Endpoint`, `ApiKey`, `Deployment` | Resource URL; the client appends `/openai/v1/` |
+| `Llm:Endpoint` | Unset (`https://api.openai.com/v1`) | `https://<resource>.services.ai.azure.com/openai/v1/` |
+| `Llm:Model` | Model name | Deployment name |
+| `Llm:ApiKey` | API key | API key |
 
 Tool handling is configured in `EShop.Orchestrator/appsettings.json` (see [ARCHITECTURE.md](../doc/ARCHITECTURE.md#generic-orchestrator)):
 
@@ -52,10 +50,10 @@ Tool handling is configured in `EShop.Orchestrator/appsettings.json` (see [ARCHI
 | `Tools:Approval` | `Mutating` (default): require review for tools not annotated read-only |
 | `Tools:Policies:{Tool}` | Per-tool `Visible` / `RequiresApproval` overrides, using namespaced names like `Orders_CancelOrder` |
 | `Tools:Selection:Mode` | `All` (every visible tool each turn) or `Search` (relevant tools only) |
-| `Tools:Selection:MaxTools` | Upper bound for Search mode (playbook tools can exceed it) |
-| `Agent:Playbooks` | Directory of Markdown playbooks |
+| `Tools:Selection:MaxTools` | Upper bound for Search mode (skill tools can exceed it) |
+| `Agent:Skills` | Directory of skills (`SKILL.md` files) |
 
-Standard .NET environment overrides work, e.g. `Llm__Backend=Azure`, `Llm__Ollama__Model=...` or
+Standard .NET environment overrides work, e.g. `Llm__Model=...` or
 `Tools__Selection__Mode=Search`; set them in the AppHost environment or its `WithEnvironment` calls.
 
 ## Authentication and authorization
@@ -74,21 +72,25 @@ dotnet run --project src/EShop.AppHost               # Demo__Auth=Development: l
 az login --tenant <tenant> --allow-no-subscriptions
 ./src/scripts/setup-entra.sh                         # once per tenant: apps, app roles, consent, demo users
 Demo__Auth=Entra dotnet run --project src/EShop.AppHost
+./src/scripts/teardown-entra.sh                      # deletes what setup created, including the demo users
 ```
+
+See [Authentication & Authorization](../doc/walkthroughs/auth.md) for the app registrations and token flow.
 
 Each MCP server defines **app roles**, declares the role each tool needs (`[McpMeta("eshop.nexus/requiredRole", ...)]`),
 publishes it in the tool's `_meta`, and enforces it on every call. A denied call returns an MCP error that starts with
-`Forbidden:`. The orchestrator reads the user's roles from the per-server token and **hides tools the user cannot
+`Forbidden:`. Listing tools requires the `Tools.Discover` application role, which only the orchestrator holds. The
+orchestrator reads the user's roles from the per-server token and **hides tools the user cannot
 use**. The agent is told
 which actions are unavailable and why, so it refuses them with the missing role. If a server still denies a call,
 the stream emits a `forbidden` event and the UI shows a 🔒 message.
 
-| User | Inventory | Orders | Customer | Can | Cannot |
+| User | Inventory | Orders | Customer | Fulfillment | Cannot |
 |---|---|---|---|---|---|
-| **Alice Manager** (Store Manager) | Read, Reserve | Read, Create, Cancel, Fulfill, Place | Read, Write, Loyalty | everything | — |
-| **Bob** (Support Agent) | Read, Reserve | Read, Cancel | Read, Write, Loyalty | investigate, replace, cancel | place or ship orders |
-| **Carol** (Warehouse Clerk) | Read, Reserve | Read, Fulfill | — | confirm and ship orders | see customers, cancel, place orders |
-| **Dave** (Analyst) | Read | Read | Read | every read-only question | any change |
+| **Alice Manager** (Store Manager) | Read | Read, Place, Cancel, Fulfill | Read, Write, Loyalty | Read, Approve | — |
+| **Bob** (Support Agent) | Read | Read, Place, Cancel | Read, Write, Loyalty | Read | ship orders, approve expenses |
+| **Carol** (Warehouse Clerk) | Read | Read, Fulfill | — | Read | see customers, place or cancel orders |
+| **Dave** (Analyst) | Read | Read | Read | Read | change anything |
 
 Role values are `{System}.{Permission}`, e.g. `Orders.Cancel`. Development users and their roles are in
 `EShop.Orchestrator/appsettings.json` (`Auth:Development:Users`); `setup-entra.sh` creates the same users as
@@ -97,7 +99,7 @@ Role values are `{System}.{Permission}`, e.g. `Orders.Cancel`. Development users
 Chat sessions belong to the user who started them.
 
 With auth on, the MCP servers run in stateless mode, because each request carries the token of whichever user the
-orchestrator is acting for. The REST routes stay unauthenticated; they are for the demo and health checks.
+orchestrator is acting for. The services' REST routes require the same roles as the tools; `/health` stays anonymous.
 
 ## Try these prompts
 
@@ -140,7 +142,7 @@ Each service exposes its tools at `/mcp` and the matching REST routes below.
 |---|---|---|
 | Inventory :5101 | `GET /stock`, `GET /stock/{sku}/{warehouseId}` | `ListInventory`, `GetStockLevel`, `FindAlternatives` |
 | Orders :5102 | `GET /orders`, `GET /orders/{id}`, `POST /orders`, `POST /orders/{id}/replacement`, `/cancel`, `/dispatch` | `ListOrders`, `GetOrderDetails`, `PlaceOrder`, `RequestReplacement`, `CancelOrder`, `ShipOrder` |
-| Customer :5103 | `GET /customers`, `GET /customers/{id}`, `POST /customers`, `POST /customers/{id}/loyalty`, `/interactions` | `ListCustomers`, `GetCustomerProfile`, `CreateCustomer`, `AwardGoodwillPoints`, `LogInteraction` |
+| Customer :5103 | `GET /customers`, `GET /customers/{id}`, `POST /customers`, `POST /customers/{id}/loyalty?orderId=…`, `/interactions` | `ListCustomers`, `GetCustomerProfile`, `CreateCustomer`, `AwardGoodwillPoints`, `LogInteraction` |
 | Fulfillment :5104 | `GET /status/{orderId}`, `GET /pending-approvals`, `POST /shipping-offers/{offerId}/approve`, `/decline` | `GetStatus`, `GetDeliveryOptions`, `ListPendingApprovals` |
 
 The orchestrator at :5100 exposes:
@@ -151,14 +153,14 @@ The orchestrator at :5100 exposes:
 - `POST /api/chat` → `{ sessionId, reply }`, useful for manual testing.
 - `POST /api/chat/stream` → NDJSON `session`, `progress`, `approval`, `input`, `forbidden`, `reply` or `error` events.
 - `GET /api/work` → Fulfillment's current pending approvals on behalf of the signed-in user.
-- `POST /api/work/{offerId}/{approved}` → approve or decline a business offer through Fulfillment's HTTP API.
+- `POST /api/work/{offerId}/approve` or `/decline` → approve or decline a business offer through Fulfillment's HTTP API.
 - `DELETE /api/sessions/{id}` → discard the conversation.
 
-With auth on, every route except the two `auth` routes needs `Authorization: Bearer <token>`.
+With auth on, every `/api` route except the two `auth` routes needs `Authorization: Bearer <token>`.
 
 Both chat routes accept `{"prompt":"Hi","sessionId":null,"investigationOnly":false}`. Reuse the returned
 session ID for follow-ups. Session history and pending interaction state are stored in the orchestrator PostgreSQL
 schema and survive an agent restart; owner checks prevent cross-user access. Aspire uses a database container without
 a persistent volume, so all sessions are deleted when the AppHost stops. Missing IDs return 404; empty prompts return 400.
 
-See [doc/](../doc/README.md) for the architecture and walkthroughs.
+See [ARCHITECTURE.md](../doc/ARCHITECTURE.md) and the [walkthroughs](../doc/walkthroughs/) for the design.

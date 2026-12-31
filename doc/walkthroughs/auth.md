@@ -1,565 +1,218 @@
 # Authentication & Authorization
 
-Complete guide to how authentication and authorization work across the orchestrator and MCP servers.
+How users sign in, how their identity reaches the MCP servers and where permissions are checked.
 
-## Overview
+## Modes
 
-Authentication is **off by default** (`Auth:Mode=None`). Enable it with `Development` (local demo) or `Entra` (Azure AD + OBO).
+| Mode | Sign-in | Tokens for the services | Use |
+|---|---|---|---|
+| `None` | none | none; nothing is checked | REST tests without a model |
+| `Development` | pick a demo user | signed locally with a shared demo key | local demo, **not for production** |
+| `Entra` | Microsoft Entra ID | On-Behalf-Of (OBO), one per service | a real tenant |
+
+With Aspire, `Demo:Auth` selects the mode and the AppHost passes it to every service. It defaults to `Development`.
+
+```sh
+Demo__Auth=Entra dotnet run --project src/EShop.AppHost                        # one run
+dotnet user-secrets set Demo:Auth Entra --project src/EShop.Orchestrator       # every run
+dotnet user-secrets remove Demo:Auth --project src/EShop.Orchestrator          # back to Development
+```
+
+`Demo:Auth` overrides `Auth:Mode`. `Auth:Mode` applies only to a service started without the AppHost.
+
+## Entra ID setup
+
+```sh
+az login --tenant <tenant-id-or-domain> --allow-no-subscriptions
+./src/scripts/setup-entra.sh
+```
+
+You need permission to create applications and users and to grant admin consent. The script creates:
+
+| App registration | Exposes | Notes |
+|---|---|---|
+| `eShop Nexus Chat` | nothing | the Angular SPA; redirects to `http://localhost:4200` |
+| `eShop Nexus Orchestrator` | `Chat.Access` scope | the API the browser calls; the only app with a secret |
+| `eShop Nexus Inventory`, `Orders`, `Customer`, `Fulfillment` | `access_as_user` scope, app roles | one per MCP server |
+
+It also grants admin consent, assigns `Tools.Discover` to the orchestrator and creates the demo users
+`nexus-{alice,bob,carol,dave}@<tenant domain>` with their roles. The Azure CLI is pre-authorized for `Chat.Access`, so
+you can get a token for manual calls with `az account get-access-token --scope api://<orchestrator-id>/Chat.Access`.
+
+| Setting | Where |
+|---|---|
+| Tenant ID, client IDs, API URIs (`api://<client-id>`) | `appsettings.Auth.json` in each service and the orchestrator (git-ignored) |
+| `AzureAd:ClientSecret` | the orchestrator's user secrets; valid for one year |
+
+The script is safe to re-run. It reuses existing objects and replaces a stored secret that has expired or belongs to
+another app registration. `--rotate-secret` forces a new one.
+
+### Start over
+
+```sh
+./src/scripts/teardown-entra.sh            # asks for confirmation
+./src/scripts/teardown-entra.sh --purge    # also empties them from Entra's 30-day recycle bin
+```
+
+This deletes the app registrations, service principals and demo users, the local `appsettings.Auth.json` files
+(including build output) and the stored client secret. It matches the app names above and user names starting with
+`nexus-alice@`, `nexus-bob@` and so on, so check the list it prints. `--keep-users` leaves the users. It stops if the
+local settings belong to another tenant than the one `az` is signed in to.
+
+## Token flow
 
 ```mermaid
 sequenceDiagram
-    participant UI as Chat UI / Console
-    participant O as Orchestrator
+    participant UI as Workbench
     participant E as Entra ID<br/>(or dev issuer)
-    participant S as MCP Server<br/>(Orders)
-    
-    UI->>E: Sign in, get token<br/>(scope: Chat.Access)
-    UI->>O: POST /api/chat + Bearer token
-    
-    activate O
-    Note over O: Extract roles from token
-    Note over O: Hide tools user can't use
-    O->>E: On-behalf-of exchange<br/>(for Orders server)
-    activate E
-    E-->>O: Token for Orders<br/>(with user's roles)
-    deactivate E
-    
-    O->>S: tools/call Orders_GetOrderDetails<br/>+ Orders-scoped token
-    activate S
-    Note over S: Check: user.IsInRole("Orders.Read")
+    participant O as Orchestrator
+    participant S as MCP server<br/>(Orders)
+
+    UI->>E: Sign in
+    E-->>UI: Token for the orchestrator (Chat.Access)
+    UI->>O: POST /api/chat + token
+    O->>E: On-behalf-of exchange for Orders
+    E-->>O: Token for Orders, with the user's Orders roles
+    O->>S: tools/call + Orders token
+    Note over S: Validate the token, check the tool's role
     S-->>O: Result or "Forbidden: …"
-    deactivate S
-    
-    O-->>UI: Progress events or forbidden notice
-    deactivate O
+    O-->>UI: Progress and reply
 ```
 
-## Three-Layer Checks
+In **Entra** mode:
 
-Authorization happens at three points, each knowing different things:
+- The incoming token is for the orchestrator. It carries no business roles.
+- For each server the orchestrator requests `api://<server-client-id>/.default` on behalf of the user. The resulting
+  token has that server as its audience and only the roles assigned on that app.
+- Every API accepts v2 tokens only: the audience is its client ID and the issuer is the tenant's `/v2.0` issuer.
+- MSAL caches the tokens in memory.
 
-### 1. Orchestrator Filters Tools (Coarse-Grained)
+In **Development** mode the orchestrator issues the tokens itself (`Auth:Development:Users`). The sign-in token holds
+all the user's roles for 8 hours. Each downstream token copies them, takes the server's audience and lasts 10 minutes.
+The signing key is in the source code, so anyone can create a token.
 
-**When:** Before showing tools to the agent or user
+`McpAuthHandler` (`Auth/DownstreamTokens.cs`) attaches the token to each MCP request: the user's while handling a
+request, otherwise the orchestrator's own.
 
-**File:** `Auth/ToolAccess.cs` → `ToolAccessProvider.GetAsync()`
+Services do not call each other with user tokens. Orders, Inventory and Fulfillment exchange RabbitMQ messages, which
+carry no token.
 
-**What it does:**
-```csharp
-// Per user request, once:
-var userAccess = await accessProvider.GetAsync(cancellationToken);
+## Tool discovery
 
-// Returns ToolAccess with roles per server:
-// userAccess.Roles = {
-//   "Orders" → {"Read", "Create"},
-//   "Inventory" → {"Read", "Reserve"}
-// }
+At startup there is no user, so the orchestrator lists each server's tools with its own identity (client credentials
+in Entra mode). `tools/list` requires the `Tools.Discover` application role, which only the orchestrator holds. A user
+token cannot list tools, and the orchestrator's token cannot call tools that require a user role.
 
-// ToolSelector then filters:
-var allowedTools = allTools
-    .Where(tool => userAccess.Allows(tool, registry))
-    .ToList();
-```
+## Roles
 
-**How it gets roles:**
+| User | Inventory | Orders | Customer | Fulfillment |
+|---|---|---|---|---|
+| Alice (Store Manager) | Read | Read, Place, Cancel, Fulfill | Read, Write, Loyalty | Read, Approve |
+| Bob (Support Agent) | Read | Read, Place, Cancel | Read, Write, Loyalty | Read |
+| Carol (Warehouse Clerk) | Read | Read, Fulfill | — | Read |
+| Dave (Analyst) | Read | Read | Read | Read |
 
-In **Entra mode:**
-```csharp
-// For each MCP server, acquire a token
-var token = await tokenProvider.GetUserTokenAsync(user, "Orders");
-// → Uses MSAL to exchange user's token via On-Behalf-Of
-// → Gets token scoped to Orders API, signed by tenant
+A role value is `{Server}.{Permission}`, e.g. `Orders.Cancel`.
 
-// Extract roles from token
-var roles = token.Claims
-    .Where(c => c.Type == "roles")
-    .Select(c => c.Value)
-    .ToHashSet();  // e.g., {"Read", "Create"}
-```
+| Role | MCP tools |
+|---|---|
+| `Inventory.Read` | `ListInventory`, `GetStockLevel`, `FindAlternatives` |
+| `Orders.Read` | `ListOrders`, `GetOrderDetails` |
+| `Orders.Place` | `PlaceOrder`, `RequestReplacement` |
+| `Orders.Cancel` | `CancelOrder` |
+| `Orders.Fulfill` | `ShipOrder` |
+| `Customer.Read` | `ListCustomers`, `GetCustomerProfile` |
+| `Customer.Write` | `CreateCustomer`, `LogInteraction` |
+| `Customer.Loyalty` | `AwardGoodwillPoints` |
+| `Fulfillment.Read` | `GetStatus`, `GetDeliveryOptions` |
+| `Fulfillment.Approve` | `ListPendingApprovals`, and approving or declining through HTTP |
 
-In **Development mode:**
-```csharp
-// Roles come from config (hardcoded demo users)
-// src/EShop.Orchestrator/appsettings.json:
-// Auth:Development:Users:alice:Roles = ["Orders.Read", "Orders.Create", ...]
-```
+## Where permissions are checked
 
-**Role mismatch handling:**
-- Tools user cannot use are **hidden** from the agent and playbooks
-- Denied tools listed in permissions guidance so agent refuses clearly
-- Playbooks requiring denied tools are **removed** from available procedures
+### 1. The orchestrator offers only allowed tools
 
-### 2. Agent Decides What to Call
+`ToolAccessProvider` (`Auth/ToolAccess.cs`) acquires the token for each server and reads its `roles` claim, once per
+request. If a token cannot be acquired, the user gets no access to that server.
 
-**When:** During LLM reasoning
+`ToolContextProvider` then:
 
-**File:** `NexusAgent.cs`, `Tools/ToolContextProvider.cs`
+- leaves out tools the user may not use, and skills that mention one of them;
+- tells the model which actions are unavailable and which role is missing, so that it can say so;
+- during a read-only investigation, offers only read-only tools.
 
-**What the agent sees:**
-```
-## Permissions
-The user is alice (Alice Manager).
-They may use every tool offered.
+A tool can also declare tools of other servers that it uses (`_meta` key `eshop.nexus/uses`). The user then needs their
+roles too. None of the current tools does.
 
-OR
+### 2. Each server enforces its own rules
 
-The user is dave (analyst).
-The user is not authorized for:
-- Orders_CancelOrder: Cancel a Pending order. Missing: Orders.Cancel
-- Procedure "Place Order" (keywords: place, order). Missing: Orders.Create, Orders.Place
-```
+This is the security boundary. A tool declares its role:
 
-**Agent behavior:**
-- Refuses denied actions up front (no tool call attempts)
-- Does not try workarounds with other tools
-- Explains missing roles clearly
-
-### 3. MCP Server Enforces Roles (Fine-Grained)
-
-**When:** On every `tools/call` invocation
-
-**File:** `../Shared/McpRoleAuthorization.cs` (applies to all servers)
-
-**What it does:**
-```csharp
-// Request filter runs before tool execution
-if (role is not null && user?.IsInRole(role) != true)
-{
-    return new CallToolResult
-    {
-        IsError = true,
-        Content = [new TextContentBlock
-        {
-            Text = $"Forbidden: {user.DisplayName()} does not have the '{role}' role required for {tool.Name}."
-        }]
-    };
-}
-
-// If authorized, tool executes
-return await next(context, cancellationToken);
-```
-
-**What gets checked:**
 ```csharp
 [McpMeta(McpRoleAuthorization.RequiredRole, "Orders.Read")]
-[McpServerTool(Name = "GetOrderDetails")]
-public Order GetOrderDetails(string orderId) => store.GetOrderDetails(orderId);
+[McpServerTool(Name = "GetOrderDetails", ReadOnly = true)]
+public async Task<Order> GetOrderDetails(string orderId)
 ```
 
-Each tool declares its required role in `[McpMeta]`. The filter checks user's token against it.
+`Shared/McpRoleAuthorization.cs` requires a valid token on `/mcp` and checks the role on every `tools/call`. The REST
+routes require the same roles (`RequireRole` in `Shared/Endpoint.cs`) and answer `401` or `403`.
 
----
+### 3. The Work API acts as the manager
 
-## Token Exchange Flows
+`GET /api/work` and the approve and decline routes exchange the signed-in user's token for a Fulfillment token.
+Fulfillment requires `Fulfillment.Approve`. No model is involved.
 
-### Entra Mode: Multi-Hop OBO
+## Confirmation is not authorization
 
-**Goal:** Every server enforces the user's actual roles, checked against the tenant.
+Tools that change state also need the user's confirmation (`Tools:Approval`). A confirmation is recorded in the session
+before the tool runs and can be used only once. If a turn is interrupted, the outcome is unknown and the user has to
+check the current state and ask again. A confirmation never replaces a manager's business approval.
 
-**Flow:**
+## Sessions and anonymous endpoints
 
-```
-User signs in
-  ↓ (interactive)
-  └→ Gets token for "Chat.Access" scope
-     (audience = Orchestrator's app registration)
+Chat sessions are stored in PostgreSQL with their owner's ID. Every read and lease is scoped to that owner; anyone else
+gets `404`.
 
-User calls /api/chat + Bearer token
-  ↓
-Orchestrator receives token, validates signature & audience
-  ↓
-Orchestrator needs to call Orders server on behalf of user
-  ↓
-  For "Orders" server:
-    Call MSAL `GetAccessTokenForUserAsync(scopes=["api://eshop-orders/.default"])`
-    ↓
-    MSAL exchanges user's token via OBO flow
-    ↓
-    Returns token for Orders API (audience = Orders' app registration)
-       with user's claims + roles in "roles" claim
-  ↓
-  Send to Orders: POST /mcp with Bearer: <Orders-scoped token>
-  ↓
-Orders server validates:
-  - Signature (Entra public key)
-  - Audience (must be Orders' app ID)
-  - Issuer (must be tenant's v2.0 issuer)
-  - Token format (must be v2)
-  ↓
-  Extract user's roles from "roles" claim
-  ↓
-  Check tool's required role: user.IsInRole("Orders.Read")
-  ↓
-  Execute or return 403 Forbidden
+With auth on, the orchestrator's `/api` routes need a bearer token. These do not:
+
+- `GET /api/auth/config`, which tells clients how to sign in;
+- `POST /api/auth/dev-token` (Development mode only);
+- `/health`;
+- `/work-updates`, a SignalR hub that sends `WorkChanged` without any data.
+
+MCP servers run in stateless mode when auth is on, because each request can come from a different user.
+
+## When access is denied
+
+A server answers a denied tool call with an MCP error:
+
+```text
+Forbidden: Dave Analyst (Read-only Analyst) does not have the 'Orders.Cancel' role required for CancelOrder.
 ```
 
-**Key points:**
-- Each server gets a **token scoped to itself** (different audience)
-- Each token carries the **user's roles** (same across all servers)
-- Each server **validates the token** independently
-- Workflow servers calling other servers do **another OBO** (2nd hop):
-  - Orders calls Inventory as the user
-  - Inventory validates Orders' OBO token, not a direct user token
-  - Still enforces Inventory's roles
-
-**Cached by MSAL:** Tokens per server per user are cached (default 5-10 min) so repeated calls to the same server don't re-exchange.
-
-### Development Mode: Local Signing
-
-**Goal:** Same code paths as Entra, but simpler for local testing.
-
-**Flow:**
-
-```
-Orchestrator (dev mode) issues tokens directly:
-
-DevelopmentTokenProvider.GetUserTokenAsync(user, "Orders")
-  ↓
-  Look up dev user's roles from config
-  ↓
-  Create JWT with:
-    - iss = settings.Development.Issuer (e.g., "https://eshop-nexus.local/dev")
-    - aud = server's audience from Auth:Servers (e.g., "api://eshop-orders")
-    - sub = user ID
-    - roles = user's roles from config
-    - Signed with shared HMAC key (eshop-nexus-development-signing-key)
-  ↓
-  Return token
-```
-
-**MCP server receives:**
-- Same JWT structure as Entra
-- Different issuer and signing key
-- Same role checking code (`user.IsInRole("Orders.Read")`)
-
-**Demo users (appsettings.json):**
-```json
-{
-  "Auth": {
-    "Development": {
-      "Users": {
-        "alice": {
-          "Name": "Alice Manager",
-          "Roles": ["Orders.Read", "Orders.Create", "Orders.Cancel", ...]
-        },
-        "dave": {
-          "Name": "Dave Analyst",
-          "Roles": ["Orders.Read", "Inventory.Read", "Customer.Read"]
-        }
-      }
-    }
-  }
-}
-```
-
----
-
-## Token Attachment to MCP Calls
-
-**File:** `Auth/DownstreamTokens.cs` → `McpAuthHandler`
-
-Orchestrator connects to MCP servers via HTTP. `McpAuthHandler` is a `DelegatingHandler` that wraps every request:
-
-```csharp
-public sealed class McpAuthHandler(string server, IDownstreamTokenProvider tokens, IHttpContextAccessor http)
-    : DelegatingHandler(new SocketsHttpHandler())
-{
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        var user = http.HttpContext?.User;
-        
-        // Decide: user token or app token?
-        var token = user?.Identity?.IsAuthenticated == true
-            // During /api/chat: user is authenticated
-            ? await tokens.GetUserTokenAsync(user, server, cancellationToken)
-            // During startup (tools/list): no user context
-            : await tokens.GetAppTokenAsync(server, cancellationToken);
-        
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await base.SendAsync(request, cancellationToken);
-    }
-}
-```
-
-**Result:** Every MCP request automatically includes the right token.
-
----
-
-## Role Propagation & Transitive Dependencies
-
-**File:** `Auth/ToolAccess.cs` → `ToolAccessProvider`, `Tools/ToolRegistry.cs` → `RequiredRoles()`
-
-Tools can declare that they use other tools. The authorization system computes **transitive role requirements**.
-
-**Example:**
-
-```
-PlaceOrder workflow:
-  - Requires role: Orders.Place
-  - Uses: [Inventory_ReserveStock, Customer_GetProfile]
-
-Inventory_ReserveStock requires: Inventory.Reserve
-Customer_GetProfile requires: Customer.Read
-```
-
-**Result:** To use PlaceOrder, user must have:
-- `Orders.Place` (direct)
-- `Inventory.Reserve` (transitive)
-- `Customer.Read` (transitive)
-
-**How computed:**
-```csharp
-public IEnumerable<RolePermission> RequiredRoles(ToolDescriptor tool)
-{
-    // Direct role
-    var own = tool.RequiredRole is { } role 
-        ? [new RolePermission(tool.Source, role)] 
-        : [];
-    
-    // Transitive: roles of all tools in Uses
-    if (tool.Uses is { Count: > 0 } uses)
-    {
-        foreach (var dependency in uses)
-        {
-            var depTool = registry.Tools.FirstOrDefault(t => 
-                t.Source == dependency.Server && t.LocalName == dependency.Tool);
-            
-            if (depTool?.RequiredRole is { } depRole)
-                own.Add(new RolePermission(depTool.Source, depRole));
-            else if (depTool is null)
-                // Unavailable tool → add fake role nobody has
-                own.Add(new RolePermission(dependency.Server, "unavailable"));
-        }
-    }
-    
-    return own;
-}
-```
-
-**When used:**
-- Orchestrator decides whether to offer the tool
-- Playbook that names a denied dependency is removed
-- Agent sees clear message: "Procedure 'Place Order' requires Orders.Create, Orders.Place"
-
----
-
-## Startup Discovery (App Token)
-
-**When:** During `Program.cs` startup, before any user session
-
-**File:** `Program.cs`, `Auth/DownstreamTokens.cs`, `Auth/AuthSetup.cs`
-
-```csharp
-// Program.cs:
-await using var registry = await ToolRegistry.ConnectAsync(
-    config,
-    app.Logger,
-    startupTimeout.Token,
-    AuthSetup.McpHandlers(app.Services)  // Handler factory
-);
-
-// AuthSetup.McpHandlers():
-public static Func<string, HttpMessageHandler>? McpHandlers(IServiceProvider services)
-{
-    if (services.GetService<IDownstreamTokenProvider>() is not { } tokens)
-        return null;
-
-    var http = services.GetRequiredService<IHttpContextAccessor>();
-    return server => new McpAuthHandler(server, tokens, http);
-    // → For each MCP server, attach handler
-}
-
-// McpAuthHandler.SendAsync():
-// During startup, http.HttpContext is null (not a user request)
-// → Falls back to GetAppTokenAsync()
-
-public static async Task<string> GetAppTokenAsync(string server, CancellationToken cancellationToken)
-{
-    // In Entra mode:
-    using var scope = services.CreateScope();
-    return await scope.ServiceProvider
-        .GetRequiredService<ITokenAcquisition>()
-        .GetAccessTokenForAppAsync(
-            Scope(server),  // "api://eshop-orders/.default"
-            tokenAcquisitionOptions: new TokenAcquisitionOptions 
-            { 
-                CancellationToken = cancellationToken 
-            });
-    // → Uses MSAL client credentials flow (app-to-app)
-    
-    // In Development mode:
-    return new DevelopmentTokenProvider(...).GetAppTokenAsync(server);
-    // → Locally issues token with "eshop-orchestrator" subject, no roles
-}
-```
-
-**App token requirements:**
-- Must have `Tools.Discover` role (app-only, not user)
-- Allows calling `tools/list`, reading tool schemas and metadata
-- Does NOT allow calling business tools (they require user roles)
-
-**MCP server side:**
-```csharp
-// Orders server:
-// On tools/list: user is app (via app token)
-//   → Returns tool schemas, metadata
-// On tools/call: user is app
-//   → Checks tool.RequiredRole
-//   → Fails (app has no user roles)
-//   → Returns "Forbidden: … requires 'Orders.Read'"
-```
-
-**Result:** Startup discovers tool catalog; user operations require user tokens.
-
----
-
-## Session Ownership
-
-**File:** `SessionStore.cs`, `ChatEndpoints.cs`
-
-Sessions are **bound to their owner** (the user who created them).
-
-```csharp
-public sealed class ChatSession(string id, AgentSession agentSession, string? owner = null)
-{
-    public string? Owner { get; }  // User ID
-}
-
-// Retrieve:
-public bool TryGet(string id, string? owner, out ChatSession session) =>
-    sessions.TryGetValue(id, out session!) && session.Owner == owner;
-    // Returns only if owner matches
-
-// Result:
-// alice can only access sessions alice created
-// bob cannot reuse alice's sessionId
-```
-
-**Cross-user protection:**
-- Session ID alone is not enough; ownership is checked
-- Each `/api/chat` request validates: `user.UserId() == session.Owner`
-- Workflow paused runs also check ownership
-
----
-
-## Stateless MCP Servers
-
-**Why:** Orchestrator calls on behalf of different users; servers store no session state.
-
-**Consequence:**
-- Every MCP request is **self-contained**
-- Token carries the caller's identity
-- Each server validates independently
-- Restarting a server doesn't lose user state (token is still valid)
-
-**Workflow paused runs:** Stored on the Orders server, but gated by:
-- Run ID (UUID)
-- User ID (extracted from request's token)
-- Ownership check before resuming
-
----
-
-## Error Responses
-
-### Authorization Denied
-
-**Server response:**
-```json
-{
-  "isError": true,
-  "content": [{
-    "type": "text",
-    "text": "Forbidden: alice does not have the 'Orders.Cancel' role required for CancelOrder."
-  }]
-}
-```
-
-**Orchestrator:**
-- Detects "Forbidden:" prefix
-- Logs the denial
-- Sends to agent as tool result
-- Agent outputs: "You don't have permission to cancel orders (missing role: Orders.Cancel)"
-
-**Client receives:**
-```json
-{
-  "type": "forbidden",
-  "tool": "Orders_CancelOrder",
-  "message": "You don't have permission…"
-}
-```
-
-### Invalid Token
-
-**Server response:** HTTP 401 Unauthorized
-
-**Orchestrator:**
-- Logs authentication failure
-- Returns HTTP 502 to client with generic error
-- User typically needs to re-sign-in
-
-### Entra Token Version Mismatch
-
-**Scenario:** User's token is v1, but server expects v2
-
-**Error:** "Token validation failed. Expected v2 token with … audience"
-
-**Debugging:** See `EShopAuth.LogEntraFailure()` in `../Shared/EShopAuth.cs`
-
----
-
-## Configuration
-
-### Development Mode
-
-**`appsettings.json`:**
-```json
-{
-  "Auth": {
-    "Mode": "Development",
-    "Audience": "api://eshop-orchestrator",
-    "Servers": {
-      "Inventory": "api://eshop-inventory",
-      "Orders": "api://eshop-orders",
-      "Customer": "api://eshop-customer"
-    },
-    "Development": {
-      "Issuer": "https://eshop-nexus.local/dev",
-      "SigningKey": "eshop-nexus-development-signing-key-NOT-FOR-PRODUCTION",
-      "Users": { /* demo users */ }
-    }
-  }
-}
-```
-
-### Entra Mode
-
-**`appsettings.json`:**
-```json
-{
-  "Auth": {
-    "Mode": "Entra",
-    "Servers": {
-      "Inventory": "api://eshop-inventory",
-      "Orders": "api://eshop-orders",
-      "Customer": "api://eshop-customer"
-    }
-  },
-  "AzureAd": {
-    "Instance": "https://login.microsoftonline.com/",
-    "TenantId": "...",
-    "ClientId": "..."
-  }
-}
-```
-
-**Setup:** Run `scripts/setup-entra.sh` to create app registrations, app roles, and demo users. Client secrets (`AzureAd:ClientSecret`) are stored with `dotnet user-secrets`, not in the settings files.
-
----
-
-## See Also
-
-- [Architecture](../ARCHITECTURE.md) — High-level system overview
-- [Chat Session](./chat-session.md) — How authorization integrates with chat flow
-- [Chat Session](./chat-session.md) — Where authorization fits into a chat turn
+The streaming chat API also emits `{"type":"forbidden","tool":"Orders_CancelOrder","message":"Forbidden: …"}`.
+Normally the model never gets this far, because the tool was not offered.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Startup says `AzureAd:TenantId` and `AzureAd:ClientId` are required | Run `setup-entra.sh`; every service needs its `appsettings.Auth.json` |
+| Orchestrator fails to start while listing tools | Admin consent and the `Tools.Discover` assignment; re-run `setup-entra.sh` |
+| `401` in Entra mode | The `Token rejected` log entry shows the token's version, audience and issuer |
+| Client secret errors | Re-run `setup-entra.sh`, with `--rotate-secret` if needed |
+| A tool is missing for a user | `GET /api/info` shows their roles per server, or ask the agent "What may I do?" |
+
+A new role assignment applies to newly issued tokens. Sign out and restart the AppHost to drop cached ones.
+
+## Code
+
+| Concern | File (under `src/`) |
+|---|---|
+| Settings and JWT validation | `Shared/EShopAuth.cs` |
+| Role checks on MCP servers | `Shared/McpRoleAuthorization.cs` |
+| Orchestrator auth and sign-in endpoints | `EShop.Orchestrator/Auth/AuthSetup.cs` |
+| Downstream tokens | `EShop.Orchestrator/Auth/DownstreamTokens.cs` |
+| The user's roles | `EShop.Orchestrator/Auth/ToolAccess.cs` |
+| Sign-in in the workbench | `chat-client/src/app/auth.service.ts` |
+
+See also [Architecture](../ARCHITECTURE.md) and [Chat Session](./chat-session.md).

@@ -5,11 +5,10 @@ approve exceptional shipping costs. Only the latter can make the decision. The a
 
 ## Start from the repository root
 
-Install the [prerequisites](../../README.md#prerequisites): the .NET 10 SDK, Node.js, Docker and Ollama. With Docker and
-Ollama running, start from the repository root:
+Install the [prerequisites](../../README.md#prerequisites) and
+[configure the model](../../README.md#configure-the-model). With Docker running, start from the repository root:
 
 ```sh
-ollama pull qwen3:1.7b    # once
 dotnet run --project src/EShop.AppHost
 ```
 
@@ -20,7 +19,6 @@ Every run starts with fresh seed data and no chat sessions. Open http://localhos
 
 The default `Demo__Auth=Development` uses local demo personas. Set `Demo__Auth=Entra` after running
 `src/scripts/setup-entra.sh`. `Demo__NoUi=true` skips the Angular workbench.
-To use Azure OpenAI instead of Ollama, see [Configuration and secrets](../../README.md#configuration-and-secrets).
 
 ## Run the scenario
 
@@ -29,9 +27,10 @@ To use Azure OpenAI instead of Ollama, see [Configuration and secrets](../../REA
    The demo uses fixed shipping estimates and 140 × 70 cm desks. No query holds stock.
 2. Ask *“Request an oak replacement for ORD-8472 by January 3, 2027, and award Emma 100 goodwill points.”* Confirm the proposed
    operations individually. The product and requested date flow through the Orders event into Fulfillment. Bob has `Orders.Place` but does not need permission to reserve inventory.
-   The award ID is the order ID. The same award cannot increment the balance twice.
+   Each order allows one goodwill award. Repeating it does not increment the balance again.
 3. Sign out. The damaged order was seeded in Utrecht, which has no available oak desks. Fulfillment tries
-   Amsterdam and obtains a time-limited hold. Its €45 surcharge exceeds the €20 allowance.
+   Amsterdam and obtains a time-limited hold. Its €45 surcharge exceeds the €20 allowance. A route that would arrive
+   after the requested date is skipped; if none remains, the order is left for support without holding stock.
 4. Sign in as **Alice Manager**. The pending offer is independent of the original conversation. Click
    **Investigate** to ask about cheaper options. **Approve** or **Decline** submits a decision about this
    particular offer. The model never sees the decision tool. In two browsers the second decision is stale.
@@ -46,24 +45,84 @@ The sample creates the EF tables and seeds on first schema creation; it doesn't 
 
 ## Who owns what?
 
+The delayed desk scenario takes two parts. In both, solid arrows are MCP or HTTP requests, dashed arrows are
+responses or notifications, and open arrowheads are RabbitMQ messages.
+
+**1. Bob investigates and requests a replacement**
+
 ```mermaid
-flowchart LR
-    UI[Angular workbench] -->|Chat API / Work API| Agent[Orchestrator]
-    Agent -->|delegated MCP| Orders
-    Agent -->|delegated MCP| Customer
-    Agent -->|delegated MCP| Inventory
-    Agent -->|delegated MCP, read-only investigation| Fulfillment
-    Agent -->|HTTP inbox decisions| Fulfillment
-    Orders -->|outbox event| Bus[RabbitMQ]
-    Bus --> Fulfillment
-    Fulfillment <-->|hold, confirm, release| Inventory
-    Fulfillment -->|ReadyForDispatch| Orders
-    Orders -->|OrderCancelled / OrderDispatched| Inventory
-    Orders -->|OrderCancelled / OrderDispatched| Fulfillment
-    Fulfillment -->|WarehouseApprovalRequested| Bus
-    Bus -->|invalidation only| Agent
-    Agent -.->|SignalR WorkChanged| UI
+sequenceDiagram
+    actor Bob
+    participant A as Orchestrator<br/>(agent)
+    participant C as Customer
+    participant O as Orders
+    participant F as Fulfillment
+    participant I as Inventory
+
+    Bob->>A: What could Emma get before Monday?
+    A->>O: GetOrderDetails
+    O-->>A: Damaged oak desk, UTR-01
+    A->>F: GetStatus
+    F-->>A: No fulfillment record yet
+    A->>I: FindAlternatives
+    I-->>A: Oak in Amsterdam, black in Utrecht
+    A->>F: GetDeliveryOptions
+    F-->>A: Dates, costs, approval needed
+    A-->>Bob: Options (nothing is held)
+
+    Bob->>A: Request oak replacement + award 100 points
+    A-->>Bob: Confirm each operation
+    Bob->>A: Confirm
+    A->>O: RequestReplacement
+    O-)F: OrderReadyForFulfillment (outbox)
+    O-->>A: Accepted
+    A->>C: AwardGoodwillPoints
+    C-->>A: Awarded
+    A-->>Bob: Replacement accepted, points awarded
 ```
+
+**2. The process continues after Bob signs out**
+
+```mermaid
+sequenceDiagram
+    actor Alice as Alice Manager
+    participant A as Orchestrator<br/>(Work API + agent)
+    participant O as Orders
+    participant F as Fulfillment<br/>(saga)
+    participant I as Inventory
+
+    F-)I: HoldStock (UTR-01)
+    I-)F: HoldResult: no stock
+    F-)I: HoldStock (AMS-01)
+    I-)F: HoldResult: held until expiry
+    Note over F: €45 exceeds the €20 allowance<br/>AwaitingApproval
+    F-)A: ShippingExpenseApprovalRequested
+    A-->>Alice: WorkChanged (SignalR)
+
+    Alice->>A: GET /api/work
+    A->>F: GET /pending-approvals
+    F-->>A: Pending offer
+    A-->>Alice: Pending offer
+
+    alt Alice approves
+        Alice->>A: Approve
+        A->>F: POST /shipping-offers/{offerId}/approve
+        F-)I: ConfirmHold
+        I-)F: Confirmation
+        F-)O: ReadyForDispatch
+        Alice->>A: Ship the order (and confirm)
+        A->>O: ShipOrder
+        O-)I: OrderDispatched
+        O-)F: OrderDispatched
+    else Alice declines or the offer expires
+        Note over Alice,F: A decline goes through the Work API, expiry is a saga timeout
+        F-)I: ReleaseHold
+        I-)F: HoldReleased
+        Note over F: NeedsAttention (support takes over)
+    end
+```
+
+Cancelling an order before dispatch publishes `OrderCancelled` to Inventory and Fulfillment, which releases any hold.
 
 - **Orders** (`5102`) accepts orders and replacements. REST and MCP use the same application operations.
   A transactional session enlists EF Core in the SQL persistence transaction with the outgoing RabbitMQ event.
@@ -72,7 +131,8 @@ flowchart LR
 - **Fulfillment** (`5104`) runs the [saga](../../src/EShop.Fulfillment/FulfillOrderSaga.cs) and owns its
   persistent status and pending work. The [BPMN model](../processes/fulfillment.bpmn) documents the business
   decisions. `OrderId` correlates the saga; `OfferId` identifies the decision. The projection survives saga
-  completion. Fulfillment publishes an invalidation event; the orchestrator relays `WorkChanged` over SignalR.
+  completion. Fulfillment publishes an event when an offer starts or stops awaiting a decision; the orchestrator
+  relays `WorkChanged` over SignalR.
   The notification contains no business data. Reconnect and polling retrieve pending work through the Work API under
   the manager's delegated identity. The Work API submits decisions through Fulfillment's HTTP API, not an agent tool.
 - **Customer** (`5103`) owns goodwill awards and notes. Neither is a prerequisite for fulfilling the order.
@@ -92,10 +152,12 @@ shutdown, because the whole database is intentionally disposable.
 
 ## Test without a model
 
-Start the AppHost with local authentication disabled for these REST checks. Ollama doesn't need to be installed or running:
+Start the AppHost with local authentication disabled for these REST checks. No model is called, so placeholder
+settings are enough:
 
 ```sh
-Demo__Auth=None Demo__NoUi=true Demo__HoldSeconds=15 dotnet run --project src/EShop.AppHost
+Llm__Model=none Llm__ApiKey=none Demo__Auth=None Demo__NoUi=true Demo__HoldSeconds=15 \
+    dotnet run --project src/EShop.AppHost
 ```
 
 Once the services are healthy, in another terminal:
@@ -103,6 +165,7 @@ Once the services are healthy, in another terminal:
 ```sh
 node src/tests/fulfillment.mjs
 node src/tests/fulfillment.mjs --expiry
+node src/tests/fulfillment.mjs --missed-date    # restart the AppHost first: it uses the seeded order
 ```
 
 These tests create orders and a goodwill award. They check actual stock before/after approval, decline,

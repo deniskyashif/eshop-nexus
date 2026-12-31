@@ -5,7 +5,7 @@
 #   - consent for the orchestrator to call the MCP servers on behalf of users (OBO) and as itself (tool discovery)
 #   - four demo users with different app role assignments
 #   - appsettings.Auth.json for every service (git-ignored), read when Auth:Mode=Entra
-# Safe to re-run: existing apps, roles, users and assignments are reused.
+# Safe to re-run: existing apps, roles, users and assignments are reused. teardown-entra.sh deletes all of it.
 #
 # Requires the Azure CLI, signed in to the target tenant as a user who can create applications and users and grant
 # admin consent (e.g. Application Administrator + User Administrator, or Global Administrator):
@@ -50,8 +50,22 @@ printf 'Tenant %s (%s)\n' "$tenant_id" "$domain"
 
 log() { printf '  %s\n' "$*"; }
 
-graph_patch() { az rest --method PATCH --url "$graph/$1" --headers Content-Type=application/json --body "$2" --output none; }
-graph_post() { az rest --method POST --url "$graph/$1" --headers Content-Type=application/json --body "$2" --output none; }
+# Entra is eventually consistent: a new object can be unknown to the next call for a while.
+retry() {
+    local attempt output
+    for attempt in 1 2 3 4 5; do
+        if output=$("$@" 2>/dev/null); then printf '%s' "$output"; return 0; fi
+        sleep $((attempt * 3))
+    done
+    "$@"
+}
+
+graph_patch() {
+    retry az rest --method PATCH --url "$graph/$1" --headers Content-Type=application/json --body "$2" --output none
+}
+graph_post() {
+    retry az rest --method POST --url "$graph/$1" --headers Content-Type=application/json --body "$2" --output none
+}
 
 # Prints the appId of the app registration with this display name, creating it if needed.
 ensure_app() {
@@ -66,25 +80,25 @@ ensure_app() {
     printf '%s' "$app_id"
 }
 
-object_id() { az ad app show --id "$1" --query id -o tsv; }
+object_id() { retry az ad app show --id "$1" --query id -o tsv; }
 
 # Prints the service principal object ID of an app, creating the service principal if needed.
 ensure_sp() {
     local sp
     sp=$(az ad sp list --filter "appId eq '$1'" --query "[0].id" -o tsv)
-    [[ -n "$sp" ]] || sp=$(az ad sp create --id "$1" --query id -o tsv)
+    [[ -n "$sp" ]] || sp=$(retry az ad sp create --id "$1" --query id -o tsv)
     printf '%s' "$sp"
 }
 
 # Existing ID of an app role / delegated scope with this value, or a new GUID.
 role_id() {
     local id
-    id=$(az ad app show --id "$1" --query "appRoles[?value=='$2'].id | [0]" -o tsv)
+    id=$(retry az ad app show --id "$1" --query "appRoles[?value=='$2'].id | [0]" -o tsv)
     [[ -n "$id" ]] && printf '%s' "$id" || uuidgen | tr 'A-Z' 'a-z'
 }
 scope_id() {
     local id
-    id=$(az ad app show --id "$1" --query "api.oauth2PermissionScopes[?value=='$2'].id | [0]" -o tsv)
+    id=$(retry az ad app show --id "$1" --query "api.oauth2PermissionScopes[?value=='$2'].id | [0]" -o tsv)
     [[ -n "$id" ]] && printf '%s' "$id" || uuidgen | tr 'A-Z' 'a-z'
 }
 
@@ -122,8 +136,8 @@ grant_delegated() {
 # Assigns an app role of a resource to a principal (user or service principal).
 assign_role() {
     local principal_kind=$1 principal=$2 resource_app=$3 resource_sp=$4 value=$5 rid count
-    rid=$(az ad app show --id "$resource_app" --query "appRoles[?value=='$value'].id | [0]" -o tsv)
-    count=$(az rest --method GET --url "$graph/$principal_kind/$principal/appRoleAssignments" \
+    rid=$(retry az ad app show --id "$resource_app" --query "appRoles[?value=='$value'].id | [0]" -o tsv)
+    count=$(retry az rest --method GET --url "$graph/$principal_kind/$principal/appRoleAssignments" \
         --query "length(value[?appRoleId=='$rid' && resourceId=='$resource_sp'])" -o tsv)
     if [[ "$count" == "0" ]]; then
         graph_post "$principal_kind/$principal/appRoleAssignments" \
@@ -246,12 +260,27 @@ set_user_secret() {
     dotnet user-secrets set AzureAd:ClientSecret "$2" --project "$src/$1/$1.csproj" >/dev/null
 }
 
+# A stored secret is reused only if this app still has it (same first characters) and it has not expired.
+secret_is_valid() {
+    local ends end now
+    ends=$(retry az ad app credential list --id "$orchestrator" --query "[?hint=='${1:0:3}'].endDateTime" -o tsv)
+    now=$(date -u +%Y-%m-%dT%H:%M:%S)
+    for end in $ends; do
+        [[ "$end" > "$now" ]] && return 0
+    done
+    return 1
+}
+
 secret=""
 if ! $rotate_secret; then
     secret=$(get_user_secret EShop.Orchestrator)
+    if [[ -n "$secret" ]] && ! secret_is_valid "$secret"; then
+        log "the stored client secret is expired or belongs to another app registration"
+        secret=""
+    fi
 fi
 if [[ -z "$secret" ]]; then
-    secret=$(az ad app credential reset --id "$orchestrator" --display-name "eshop-nexus-local" --years 1 --append --query password -o tsv)
+    secret=$(retry az ad app credential reset --id "$orchestrator" --display-name "eshop-nexus-local" --years 1 --append --query password -o tsv)
     log "created a new orchestrator client secret (valid for one year)"
 fi
 set_user_secret EShop.Orchestrator "$secret"

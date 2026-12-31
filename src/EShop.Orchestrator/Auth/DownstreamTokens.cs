@@ -42,7 +42,7 @@ public sealed class DevelopmentTokenProvider(AuthSettings settings, IReadOnlyDic
                 Audience(server), 
                 "eshop-orchestrator", 
                 "eShop.Nexus orchestrator", 
-                [], 
+                [EShopAuth.ToolsDiscoverRole],
                 DownstreamLifetime, 
                 app: true));
 

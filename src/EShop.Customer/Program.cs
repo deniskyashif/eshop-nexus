@@ -17,8 +17,8 @@ customers.MapGet("/{id}", (CustomerApi api, string id) => api.GetCustomerProfile
     .RequireRole(settings, "Customer.Read");
 customers.MapPost("", (CustomerApi api, CustomerRequest request) => api.CreateCustomer(request.Name))
     .RequireRole(settings, "Customer.Write");
-customers.MapPost("/{id}/loyalty", (CustomerApi api, string id, string awardId, PointsRequest request) =>
-    api.AwardGoodwillPoints(id, request.Points, awardId)).RequireRole(settings, "Customer.Loyalty");
+customers.MapPost("/{id}/loyalty", (CustomerApi api, string id, string orderId, PointsRequest request) =>
+    api.AwardGoodwillPoints(id, request.Points, orderId)).RequireRole(settings, "Customer.Loyalty");
 customers.MapPost("/{id}/interactions", (CustomerApi api, string id, InteractionRequest request) =>
     api.LogInteraction(id, request.Note)).RequireRole(settings, "Customer.Write");
 host.MapEShopMcp(settings);

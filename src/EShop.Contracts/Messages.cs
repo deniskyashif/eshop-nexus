@@ -33,3 +33,6 @@ public sealed record ShippingExpenseApprovalRequested(
     string WarehouseId,
     decimal ExtraCost,
     DateTimeOffset ExpiresAt) : IEvent;
+
+/// <summary>The offer no longer awaits a decision: it was decided, it expired or the order was cancelled.</summary>
+public sealed record ShippingExpenseApprovalClosed(string OrderId, Guid OfferId) : IEvent;

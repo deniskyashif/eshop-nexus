@@ -23,6 +23,11 @@ public sealed class ChatSession(
     /// <summary>Tool calls awaiting confirmation, keyed by their one-time request ID.</summary>
     public Dictionary<string, ToolApprovalRequestContent> PendingApprovals { get; } = [];
 
+    /// <summary>Pending approvals the user already confirmed, in a turn that did not finish.</summary>
+    public HashSet<string> ConsumedApprovals { get; } = [];
+
+    internal Guid LeaseId { get; set; }
+
     /// <summary>Questions from paused workflows awaiting an answer.</summary>
     public Dictionary<string, PendingWorkflowInput> PendingInputs { get; } = [];
 
@@ -56,12 +61,18 @@ public sealed class ChatSession(
             work,
             cancellationToken);
 
+    /// <summary>Saves the state during a turn, e.g. to record a decision before acting on it.</summary>
+    public Task CheckpointAsync(CancellationToken cancellationToken) => store.CheckpointAsync(this, cancellationToken);
+
     internal void Restore(AgentSession agentSession, PersistedSession state)
     {
         AgentSession = agentSession;
         PendingApprovals.Clear();
+        ConsumedApprovals.Clear();
         foreach (var pending in state.PendingApprovals)
         {
+            if (pending.Consumed)
+                ConsumedApprovals.Add(pending.RequestId);
             var call = new FunctionCallContent(
                 pending.CallId,
                 pending.Name,
@@ -88,7 +99,8 @@ public sealed class ChatSession(
                 pair.Key,
                 call?.CallId ?? "",
                 call?.Name ?? "tool",
-                call?.Arguments);
+                call?.Arguments,
+                ConsumedApprovals.Contains(pair.Key));
         }).ToArray();
 
         return new PersistedSession(
@@ -114,7 +126,8 @@ internal sealed record PersistedToolApproval(
     string RequestId,
     string CallId,
     string Name,
-    IDictionary<string, object?>? Arguments);
+    IDictionary<string, object?>? Arguments,
+    bool Consumed = false);
 
 internal sealed record PersistedSession(
     JsonElement Agent,
@@ -227,6 +240,7 @@ public sealed class SessionStore
         {
             await AcquireLeaseAsync(session, leaseId, timeout.Token);
             acquired = true;
+            session.LeaseId = leaseId;
             var state = await ReadStateAsync(session.Id, timeout.Token);
             if (state is null)
                 throw new InvalidOperationException($"Session '{session.Id}' no longer exists.");
@@ -260,6 +274,26 @@ public sealed class SessionStore
                 gate.Release();
             }
         }
+    }
+
+    internal async Task CheckpointAsync(ChatSession session, CancellationToken cancellationToken)
+    {
+        var state = await session.CaptureAsync(agent, cancellationToken);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            UPDATE orchestrator.chat_sessions
+            SET state = @state, updated_at = now()
+            WHERE session_id = @sessionId AND lease_id = @leaseId
+            """, connection);
+        command.Parameters.AddWithValue(
+            "state",
+            NpgsqlDbType.Json,
+            JsonSerializer.Serialize(state, JsonOptions));
+        command.Parameters.AddWithValue("sessionId", session.Id);
+        command.Parameters.AddWithValue("leaseId", session.LeaseId);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("The session lease expired before the decision could be saved.");
     }
 
     private async Task AcquireLeaseAsync(ChatSession session, Guid leaseId, CancellationToken cancellationToken)

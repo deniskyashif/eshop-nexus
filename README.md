@@ -22,48 +22,54 @@ Install these on your machine first:
 | [.NET SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | 10.0 | Building and running the AppHost, services and orchestrator |
 | [Node.js](https://nodejs.org/) with npm | 22.22.3+, 24.15+ or 26+ | Building and serving the Angular workbench |
 | [Docker](https://docs.docker.com/get-started/get-docker/) | Any recent version, running | PostgreSQL and RabbitMQ containers |
-| [Ollama](https://ollama.com/download) | Any recent version, running | The default local model; not needed with Azure OpenAI or another OpenAI-compatible server |
+| [OpenAI](https://platform.openai.com/) or [Azure OpenAI](https://learn.microsoft.com/azure/ai-foundry/openai/) | An API key | The language model: a reasoning model that supports tool calling |
 
 You don't need to install PostgreSQL, RabbitMQ or the Angular CLI. Aspire pulls the first two as Docker images and
 installs the workbench's npm packages. Entra ID sign-in also needs the
 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli).
 
-### Run
+### Configure the model
 
-Download the default model once, with Ollama running:
+The agent uses the Responses API of OpenAI or Azure OpenAI. Store your settings in the .NET user secrets of
+`EShop.Orchestrator`, from the repository root. Model usage is billed by your provider.
+
+**OpenAI**
 
 ```sh
-ollama pull qwen3:1.7b
+dotnet user-secrets set Llm:Model '<model-name>' --project src/EShop.Orchestrator
+dotnet user-secrets set Llm:ApiKey '<key>' --project src/EShop.Orchestrator
 ```
 
-Then, from the repository root:
+**Azure OpenAI.** The model is your deployment name, and the endpoint must end in `/openai/v1/`.
+
+```sh
+dotnet user-secrets set Llm:Endpoint 'https://<resource>.services.ai.azure.com/openai/v1/' --project src/EShop.Orchestrator
+dotnet user-secrets set Llm:Model '<deployment-name>' --project src/EShop.Orchestrator
+dotnet user-secrets set Llm:ApiKey '<key>' --project src/EShop.Orchestrator
+```
+
+### Run
 
 ```sh
 dotnet run --project src/EShop.AppHost
 ```
 
-Open the workbench at http://localhost:4200. Aspire runs only PostgreSQL and RabbitMQ in containers; the services,
-orchestrator and workbench are built and run from source. Ports 4200 and 5100–5104 must be free. The database and
-broker have no persistent volume and start fresh when Aspire starts again.
+Open the workbench at http://localhost:4200. It uses local demo users. Aspire runs only PostgreSQL and RabbitMQ in
+containers; the services, orchestrator and workbench are built and run from source. Ports 4200 and 5100–5104 must be
+free. The database and broker have no persistent volume and start fresh when Aspire starts again.
 
 ## Configuration and secrets
 
-No secrets are stored in the repository. The quick start uses local demo identities and a local Ollama; it needs no
-provider configuration. The PostgreSQL database and RabbitMQ broker are disposable Aspire resources. Chat sessions
-persist in PostgreSQL for the lifetime of the run and are cleared with the database when Aspire stops.
+| Setting | Purpose |
+|---|---|
+| `Llm:Model` | Model name (OpenAI) or deployment name (Azure OpenAI). Required |
+| `Llm:ApiKey` | API key. Required |
+| `Llm:Endpoint` | API base URL. Leave unset for OpenAI |
 
-**Azure OpenAI instead of Ollama**
-
-Set `Llm__Backend=Azure`. The endpoint, deployment and API key can come from `EShop.Orchestrator` user secrets
-(`Llm:Azure:Endpoint`, `Llm:Azure:Deployment`, `Llm:Azure:ApiKey`) or from environment variables, which take precedence:
-
-```sh
-export Llm__Backend=Azure
-export Llm__Azure__Endpoint='https://<resource>.services.ai.azure.com/'
-export Llm__Azure__Deployment='<deployment-name>'
-export Llm__Azure__ApiKey='<key>'
-dotnet run --project src/EShop.AppHost
-```
+`Llm:Endpoint` and `Llm:Model` can also go in
+[`src/EShop.Orchestrator/appsettings.json`](src/EShop.Orchestrator/appsettings.json). The file is tracked by git, so
+don't put keys in it. User secrets override it, and environment variables override both. Use `__` instead of `:` in
+their names, e.g. `Llm__Model`. Restart Aspire after a change.
 
 **Microsoft Entra ID authentication**
 
@@ -76,8 +82,16 @@ Demo__Auth=Entra dotnet run --project src/EShop.AppHost
 ```
 
 The setup creates app registrations, roles and demo users, writes the git-ignored `appsettings.Auth.json` files, and
-stores the client secrets of the orchestrator and Orders services in user secrets. Use `--rotate-secret` to issue new
-secrets.
+stores the orchestrator's client secret in user secrets. It is safe to re-run. Use `--rotate-secret` to issue a new
+secret. To use Entra ID on every run without the variable:
+`dotnet user-secrets set Demo:Auth Entra --project src/EShop.Orchestrator`.
+
+To delete the app registrations, demo users, local settings and client secret, so that you can start over:
+
+```sh
+./src/scripts/teardown-entra.sh            # asks for confirmation
+./src/scripts/teardown-entra.sh --purge    # also removes them from Entra's 30-day recycle bin
+```
 
 ## Try it: the delayed desk
 
@@ -101,6 +115,8 @@ No model? See the [model-free tests](doc/walkthroughs/durable-fulfillment.md).
 
 ## Documentation
 
-[Architecture](doc/ARCHITECTURE.md) · [Walkthroughs](doc/README.md) ·
+[Architecture](doc/ARCHITECTURE.md) · [Chat session](doc/walkthroughs/chat-session.md) ·
+[Authentication](doc/walkthroughs/auth.md) ·
+[Durable fulfillment](doc/walkthroughs/durable-fulfillment.md) ·
 [Configuration, auth and APIs](src/README.md) ·
 [Process model](doc/processes/fulfillment.bpmn) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs)

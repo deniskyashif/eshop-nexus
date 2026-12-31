@@ -7,8 +7,13 @@ namespace EShop.Orchestrator;
 public sealed class WorkUpdatesHub : Hub;
 
 public sealed class WorkChangedHandler(IHubContext<WorkUpdatesHub> hub)
-    : IHandleMessages<ShippingExpenseApprovalRequested>
+    : IHandleMessages<ShippingExpenseApprovalRequested>,
+    IHandleMessages<ShippingExpenseApprovalClosed>
 {
-    public Task Handle(ShippingExpenseApprovalRequested message, IMessageHandlerContext context) =>
+    public Task Handle(ShippingExpenseApprovalRequested message, IMessageHandlerContext context) => Notify(context);
+
+    public Task Handle(ShippingExpenseApprovalClosed message, IMessageHandlerContext context) => Notify(context);
+
+    private Task Notify(IMessageHandlerContext context) =>
         hub.Clients.All.SendAsync("WorkChanged", context.CancellationToken);
 }

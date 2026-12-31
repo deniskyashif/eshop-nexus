@@ -83,6 +83,9 @@ public static class EShopAuth
     /// <summary>The claim carrying Entra app roles (and the roles of development tokens).</summary>
     public const string RolesClaim = "roles";
 
+    /// <summary>The application role needed to list the tools of an MCP server.</summary>
+    public const string ToolsDiscoverRole = "Tools.Discover";
+
     /// <summary>Validates bearer tokens issued for this API, by Entra or by the development issuer.</summary>
     public static void AddEShopJwtBearer(this IServiceCollection services, AuthSettings settings)
     {

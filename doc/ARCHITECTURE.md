@@ -6,43 +6,49 @@
 This demo shows three API flavors: REST for direct service calls, MCP for tool discovery/invocation, and a chat API for natural-language requests.
 
 ```mermaid
-flowchart TD
-    Client["Chat workbench"]
-    IdP["Entra ID / development issuer"]
-    Model["LLM<br/>Local Ollama · OpenAI · Azure OpenAI"]
-    Postgres[("PostgreSQL<br/>sessions, service state, outbox")]
-    Rabbit["RabbitMQ transport"]
+sequenceDiagram
+    participant UI as Chat workbench
+    participant IdP as Entra ID<br/>(or dev issuer)
+    participant O as Orchestrator<br/>:5100
+    participant M as LLM
+    participant S as Orders :5102<br/>Inventory :5101<br/>Customer :5103
+    participant F as Fulfillment :5104<br/>(process manager)
 
-    subgraph Orch[Orchestrator :5100]
-        ChatAPI[Chat API + agent runtime] -->|tool calls| Registry[Tool registry]
-        WorkAPI[Work API] -->|HTTP, delegated identity| Fulfillment
-        ChatAPI --> Sessions["Session store<br/>owner-scoped snapshots + pending interactions"]
-        ChatAPI --> Registry
-    end
+    UI->>IdP: Sign in
 
-    subgraph Services[Bounded-context services]
-        direction LR
-        Inventory[Inventory :5101]
-        Orders[Orders :5102]
-        Customer[Customer :5103]
-        Fulfillment[Fulfillment :5104<br/>process manager]
-    end
+    Note over UI,F: Conversation (Chat API)
+    UI->>O: Prompt + user token
+    O->>M: History + selected tools
+    M-->>O: Proposed tool call
+    O->>IdP: On-behalf-of exchange
+    IdP-->>O: Token for the target server
+    O->>S: MCP tools/call (Fulfillment tools too)
+    S-->>O: Result
+    O->>M: Tool result
+    M-->>O: Answer
+    O-->>UI: NDJSON progress + reply
 
-    Client -->|chat, work, NDJSON stream| ChatAPI
-    Client -.->|sign in| IdP
-    ChatAPI <-->|OpenAI API| Model
-    Registry -->|MCP Streamable HTTP + user token| Services
-    Sessions --> Postgres
-    Services --> Postgres
-    Orders -->|outbox events| Rabbit
-    Rabbit --> Fulfillment
-    Rabbit -->|work invalidation| ChatAPI
-    Fulfillment <-->|hold / confirm / release| Inventory
+    Note over UI,F: Durable work (RabbitMQ, continues without the conversation)
+    S-)F: Order events
+    F-)S: Hold, confirm or release stock
+    S-)F: Outcome
+    F-)O: ShippingExpenseApprovalRequested
+    O-->>UI: WorkChanged (SignalR)
+
+    Note over UI,F: Manager decision (Work API, no LLM)
+    UI->>O: GET /api/work, approve or decline
+    O->>F: HTTP + delegated token
+    F-->>O: Pending offers or decision accepted
+    O-->>UI: Result
 ```
+
+Solid arrows are requests, dashed arrows are responses or notifications, and open arrowheads are RabbitMQ messages.
+The orchestrator and the services keep their state in PostgreSQL, each in its own schema.
 
 **Key concepts:**
 - The orchestrator owns conversations, persisted sessions, tool discovery and interaction—not order or fulfillment rules.
-- MCP calls use delegated user identity; each context validates permissions. The Work API uses HTTP for known manager decisions.
+- MCP calls use delegated user identity; each context validates permissions. Tool discovery uses the orchestrator's
+  own identity, the only one allowed to list tools. The Work API uses HTTP for known manager decisions.
 - The agent session is serialized to PostgreSQL with its owner and pending interaction state. A database lease serializes
   turns across instances. Aspire's PostgreSQL container has no data volume, so sessions are durable within one run but
   disappear when Aspire stops.
@@ -58,22 +64,38 @@ flowchart TD
 | **Tools** | MCP servers in `Mcp` config; namespaced `{Server}_{Tool}` to prevent collisions |
 | **Tool metadata** | Each tool's `_meta` object: required roles, dependencies, guidance, continuation tools |
 | **System guidance** | MCP server instructions sent during handshake (domain knowledge, rules) |
-| **Skills and playbooks** | Markdown procedures loaded from the orchestrator's `Skills/` and `Playbooks/` directories |
+| **Skills** | Markdown procedures loaded from the orchestrator's `Skills/` directory |
 | **Tool visibility** | `ToolPolicy` gates tools by user roles, interaction mode and policy |
 | **Tool selection** | `All` or `Search` (relevant tools, pinned skills and recently used tools) |
-| **Tool confirmation** | Mutating or unannotated tools require explicit confirmation by default |
+| **Tool confirmation** | Mutating or unannotated tools require explicit confirmation by default; each is used once |
 | **Business approval** | Fulfillment owns approval state; the Work API submits a manager's HTTP decision |
 | **Sessions** | PostgreSQL snapshots in the orchestrator schema; owner checks and a cross-instance lease |
 
 ```mermaid
-flowchart LR
-    Turn["User turn"] --> CP[ToolContextProvider]
-    CP --> Sel[ToolSelector]
-    Sel --> Tools["Selected tools<br/>(~5-12)"]
-    Sel --> Guidance["Permissions<br/>+ Server guidance<br/>+ Playbooks"]
-    Tools --> Agent["Agent +<br/>LLM"]
-    Guidance --> Agent
-    Agent --> Tools
+sequenceDiagram
+    participant A as Agent runtime
+    participant CP as ToolContextProvider
+    participant Sel as ToolSelector
+    participant M as LLM
+    participant S as MCP server
+
+    A->>CP: Conversation + user
+    CP->>Sel: User messages, recent tool calls, access filter
+    Sel-->>CP: Selected tools + matching skills
+    CP-->>A: Tools + permissions, server guidance, skills
+
+    loop Until the model returns an answer
+        A->>M: History + tools + instructions
+        M-->>A: Tool call
+        opt Mutating or unannotated tool
+            Note over A: Pause until the user confirms
+        end
+        A->>S: tools/call
+        S-->>A: Result
+    end
+
+    A->>M: History with results
+    M-->>A: Final answer
 ```
 
 ## Walkthroughs
@@ -93,7 +115,7 @@ Paths are relative to `src/`.
 | `Shared/Endpoint.cs` | RabbitMQ transport, PostgreSQL SQL persistence and transactional outbox setup for message endpoints |
 | `Shared/DomainError.cs` | Validation and domain errors deriving from `McpException`; REST middleware maps them to HTTP Problem Details |
 | `EShop.Orchestrator/Program.cs` | Reads config, sets up auth, model, MCP registry, PostgreSQL sessions, RabbitMQ invalidation subscription and APIs |
-| `EShop.Orchestrator/LlmSetup.cs` | Builds the OpenAI client for Ollama or Azure OpenAI and adapts it to `IChatClient` |
+| `EShop.Orchestrator/LlmSetup.cs` | Builds the Responses API client for OpenAI or Azure OpenAI and adapts it to `IChatClient` |
 | `EShop.Orchestrator/NexusAgent.cs` | Generic system instructions and chat options; builds the shared Microsoft Agent Framework `ChatClientAgent` |
 | `EShop.Orchestrator/Tools/` | Tool registry, namespacing, discovery refresh, policy, selector, skills and per-turn context provider |
 | `EShop.Orchestrator/WorkInbox.cs` | Work API bridge to Fulfillment HTTP endpoints using the current user's delegated token |
@@ -102,6 +124,7 @@ Paths are relative to `src/`.
 | `EShop.Orchestrator/Auth/` | `AuthSetup` (modes, sign-in endpoints), `DownstreamTokens` (development and Entra OBO token providers, `McpAuthHandler`), `ToolAccess` (the user's roles per server) |
 | `Shared/EShopAuth.cs`, `Shared/McpRoleAuthorization.cs` | Auth settings and JWT validation shared by all services; per-tool role enforcement on the MCP servers |
 | `scripts/setup-entra.sh` | Creates the Entra ID app registrations, app roles, consent and demo users, and writes `appsettings.Auth.json` |
+| `scripts/teardown-entra.sh` | Deletes what `setup-entra.sh` created, in Entra ID and locally |
 | `chat-client/src/app/` | Angular chat component, sign-in (`AuthService`, MSAL in Entra mode) and HTTP/streaming service |
 | `tests/fulfillment.mjs` | Model-free REST checks of the fulfillment saga against a running AppHost |
 
@@ -114,7 +137,7 @@ together. Aspire does not attach a PostgreSQL data volume.
 
 ## LLM & MCP Config
 
-All LLM backends use one OpenAI client: Ollama, installed on the host, supplies its compatible endpoint and a dummy credential; OpenAI or a compatible server supplies its model and, if needed, an endpoint and API key; Azure supplies its resource URL, `/openai/v1/`, API key, and deployment name. Aspire builds and runs the services from source. `/api/info` exposes the selected backend and tools grouped by server.
+The orchestrator uses one client for OpenAI and Azure OpenAI, configured by `Llm:Endpoint`, `Llm:Model` (the deployment name on Azure) and `Llm:ApiKey`, and calls the Responses API. Aspire builds and runs the services from source. `/api/info` exposes the model and tools grouped by server.
 
 ---
 

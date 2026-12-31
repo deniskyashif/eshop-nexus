@@ -26,6 +26,15 @@ const stock = () => request(5101, '/stock/DESK-OAK-140/AMS-01');
 const initial = (await stock()).quantity;
 assert.ok(initial > 0, 'Need at least one available oak desk');
 const details = { customerId: 'CUST-901', sku: 'DESK-OAK-140', warehouseId: 'UTR-01', quantity: 1 };
+if (process.argv.includes('--missed-date')) {
+  // No route arrives today, so nothing is held or offered. Needs a fresh AppHost, like the default run.
+  const today = new Date().toISOString().slice(0, 10);
+  await request(5102, '/orders/ORD-8472/replacement', { product: 'DESK-OAK-140', requestedDeliveryBy: today });
+  await eventually(() => request(5104, '/status/ORD-8472'), p => p.stage === 'NeedsAttention');
+  assert.equal((await stock()).quantity, initial);
+  console.log('A delivery date no route can meet was referred to support without holding stock');
+  process.exit(0);
+}
 if (process.argv.includes('--expiry')) {
   const order = await request(5102, '/orders', details, 202);
   const progress = () => request(5104, `/status/${order.orderId}`);
@@ -64,12 +73,15 @@ for (const approve of [true, false]) {
 
 const profile = '/customers/CUST-901';
 const before = (await request(5103, profile)).loyaltyPoints;
-const award = `${profile}/loyalty?awardId=${crypto.randomUUID()}`;
+const awardOrder = `ORD-${crypto.randomUUID().replaceAll('-', '')}`;
+const award = `${profile}/loyalty?orderId=${awardOrder}`;
 for (let i = 0; i < 2; i++) {
   const result = await request(5103, award, { points: 10 });
   assert.equal(result.loyaltyPoints, before + 10);
 }
 await request(5103, award, { points: 11 }, 409);
+await request(5103, award.toLowerCase().replace(profile.toLowerCase(), profile), { points: 11 }, 409);
+await request(5103, `${profile}/loyalty?orderId=goodwill-2`, { points: 10 }, 400);
 console.log('Goodwill idempotency OK');
 
 const sunday = new Date();

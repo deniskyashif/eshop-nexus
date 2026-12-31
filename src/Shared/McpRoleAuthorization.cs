@@ -1,3 +1,4 @@
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -30,7 +31,14 @@ internal static class McpRoleAuthorization
 
         builder.Services.AddEShopJwtBearer(settings);
         mcp.WithHttpTransport(options => options.Stateless = true)
-            .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, cancellationToken) =>
+            .WithRequestFilters(filters => filters
+            // Only the orchestrator's own identity holds this role; users never list a server's tools.
+            .AddListToolsFilter(next => async (context, cancellationToken) =>
+                context.User?.IsInRole(EShopAuth.ToolsDiscoverRole) == true
+                    ? await next(context, cancellationToken)
+                    : throw new McpException(
+                        $"{ForbiddenPrefix} listing tools requires the '{EShopAuth.ToolsDiscoverRole}' role."))
+            .AddCallToolFilter(next => async (context, cancellationToken) =>
             {
                 var tool = context.MatchedPrimitive as McpServerTool;
                 var role = tool?.ProtocolTool.Meta?[RequiredRole]?.GetValue<string>();

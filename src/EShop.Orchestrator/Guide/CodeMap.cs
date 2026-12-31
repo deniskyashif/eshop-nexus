@@ -18,8 +18,8 @@ public static class CodeMap
     [
         new("startup", "Orchestrator composition root", "src/EShop.Orchestrator/Program.cs", "top-level statements",
             "Auth, LLM client, MCP tool registry, agent, sessions and HTTP endpoints are wired here."),
-        new("llm", "LLM backend selection", "src/EShop.Orchestrator/LlmSetup.cs", "LlmSetup.Create",
-            "Llm:Backend chooses Ollama, an OpenAI-compatible server or Azure OpenAI; returns an IChatClient (Microsoft.Extensions.AI)."),
+        new("llm", "LLM client setup", "src/EShop.Orchestrator/LlmSetup.cs", "LlmSetup.Create",
+            "Llm:Endpoint, Model and ApiKey configure OpenAI or Azure OpenAI through the Responses API; returns an IChatClient (Microsoft.Extensions.AI)."),
         new("agent", "Agent definition and base instructions", "src/EShop.Orchestrator/NexusAgent.cs",
             "NexusAgent.Create / Instructions",
             "One shared MAF ChatClientAgent with generic rules only; tools come per turn from a context provider."),

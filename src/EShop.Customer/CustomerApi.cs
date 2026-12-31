@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.RegularExpressions;
 using EShop.Nexus;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -11,7 +12,7 @@ public sealed record Profile(string CustomerId, string Name)
     public string[] Interactions { get; set; } = [];
 }
 
-public sealed record Award(string AwardId, string CustomerId, int Points);
+public sealed record Award(string OrderId, string CustomerId, int Points);
 
 public sealed class CustomerDb(DbContextOptions<CustomerDb> options) : DbContext(options)
 {
@@ -22,12 +23,13 @@ public sealed class CustomerDb(DbContextOptions<CustomerDb> options) : DbContext
     {
         model.HasDefaultSchema("customer");
         model.Entity<Profile>().HasKey(x => x.CustomerId);
+        model.Entity<Award>().HasKey(x => x.OrderId);
         model.Entity<Profile>().HasData(new Profile("CUST-901", "Emma") { LoyaltyPoints = 1200 });
     }
 }
 
 [McpServerToolType]
-public sealed class CustomerApi(CustomerDb db)
+public sealed partial class CustomerApi(CustomerDb db)
 {
     [McpMeta(McpRoleAuthorization.RequiredRole, "Customer.Read")]
     [McpServerTool(Name = "ListCustomers", ReadOnly = true)]
@@ -54,17 +56,25 @@ public sealed class CustomerApi(CustomerDb db)
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Customer.Loyalty")]
     [McpServerTool(Name = "AwardGoodwillPoints", Destructive = false, Idempotent = true)]
-    [Description("Use the order ID as awardId for the one goodwill award per order. Only award requested points.")]
-    public async Task<Profile> AwardGoodwillPoints(string customerId, int points, string awardId)
+    [Description("Award goodwill points for an order. Each order allows one award. Only award requested points.")]
+    public async Task<Profile> AwardGoodwillPoints(
+        string customerId,
+        int points,
+        [Description("The order the award is for, e.g. ORD-8472.")] string orderId)
     {
-        Guard.Required(awardId, nameof(awardId));
+        Guard.Required(orderId, nameof(orderId));
+        orderId = orderId.Trim().ToUpperInvariant();
+        // The ID is the idempotency key, so free text would allow a second award. Customer doesn't own orders and
+        // can't check that the order exists.
+        if (!OrderNumber().IsMatch(orderId))
+            throw DomainError.BadRequest($"'{orderId}' is not an order number.");
         Guard.Positive(points, nameof(points));
         await using var transaction = await db.Database.BeginTransactionAsync();
         var customer = await Lock(customerId);
-        var award = new Award(awardId, customerId, points);
-        var existing = await db.Awards.FindAsync(awardId);
+        var award = new Award(orderId, customerId, points);
+        var existing = await db.Awards.FindAsync(orderId);
         if (existing is not null && existing != award)
-            throw DomainError.Conflict("The award ID already identifies another award.");
+            throw DomainError.Conflict("This order already has a different goodwill award.");
         if (existing is null)
         {
             db.Awards.Add(award);
@@ -88,6 +98,9 @@ public sealed class CustomerApi(CustomerDb db)
         await transaction.CommitAsync();
         return customer;
     }
+
+    [GeneratedRegex(@"^ORD-([0-9]{1,10}|[0-9A-F]{32})\z")]
+    private static partial Regex OrderNumber();
 
     private async Task<Profile> Lock(string id) => await db.Profiles
         .FromSql($"SELECT * FROM customer.\"Profiles\" WHERE \"CustomerId\" = {id} FOR UPDATE")

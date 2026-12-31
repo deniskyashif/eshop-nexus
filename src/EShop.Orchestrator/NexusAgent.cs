@@ -39,7 +39,6 @@ public static class NexusAgent
         Do not retry mutations. If any tool call fails or returns an error, stop calling tools and report
         the failure, noting that earlier successful changes remain applied;
         never claim an action succeeded if the relevant tool did not succeed.
-        /no_think
         """;
 
     /// <summary>
@@ -67,8 +66,6 @@ public static class NexusAgent
                 {
                     Instructions = Instructions,
                     AllowMultipleToolCalls = false,
-                    Temperature = 0,
-                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
                     MaxOutputTokens = 2048
                 },
                 AIContextProviders = [provider]

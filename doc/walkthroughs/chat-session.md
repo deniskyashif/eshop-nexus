@@ -2,7 +2,7 @@
 
 Complete walkthrough of what happens from when a user sends their first message until they see a response.
 
-**Key insight:** The orchestrator is stateless and generic. All domain knowledge comes from the MCP servers themselves (via tool descriptions, metadata, and server instructions), from user tokens (roles), and from configuration (tool selection policies, playbooks).
+**Key insight:** The orchestrator is stateless and generic. All domain knowledge comes from the MCP servers themselves (via tool descriptions, metadata, and server instructions), from user tokens (roles), and from configuration (tool selection policies, skills).
 
 ## Architecture Overview
 
@@ -10,7 +10,7 @@ Complete walkthrough of what happens from when a user sends their first message 
 sequenceDiagram
     participant User as Chat Client
     participant Orch as Orchestrator<br/>(Agent + Registry)
-    participant MCP as MCP Servers<br/>(Inventory, Orders, Customer)
+    participant MCP as MCP Servers<br/>(Inventory, Orders, Customer, Fulfillment)
     participant IdP as Entra ID / Dev Issuer
     participant Model as LLM
 
@@ -28,7 +28,7 @@ sequenceDiagram
     Model->>Orch: Tool call: Orders_ListOrders
     deactivate Model
     
-    Orch->>MCP: tools/call Orders_ListOrders<br/>(Bearer: user token)
+    Orch->>MCP: tools/call Orders_ListOrders<br/>(Bearer: token for Orders)
     activate MCP
     MCP->>MCP: Role check: user.IsInRole("Orders.Read")
     MCP-->>Orch: [Order{id}, Order{id}, ...]
@@ -80,7 +80,8 @@ var agent = NexusAgent.Create(
 // Wires ToolContextProvider to select tools per turn
 
 // 5. Create session store
-var sessions = new SessionStore(agent, registry);
+var sessions = new SessionStore(sessionConnection, agent, registry);
+await sessions.InitializeAsync(startupTimeout.Token);
 ```
 
 **Result:** Orchestrator ready to handle chat sessions. One agent instance shared across all sessions; each session has its own `AgentSession` (MAF conversation history).
@@ -117,7 +118,7 @@ if (string.IsNullOrWhiteSpace(sessionId))
     // - Empty AgentSession (MAF history)
     // - PendingApprovals, PendingInputs collections
 }
-else if (!sessions.TryGet(sessionId, user.UserId(), out session))
+else if ((session = await sessions.GetAsync(sessionId, user.UserId(), ct)) is null)
 {
     return NotFound("Unknown session");
 }
@@ -130,13 +131,14 @@ context.HttpContext.Items[SessionItemKey] = session;
 **Session object:** See `SessionStore.cs`
 
 ```csharp
-public sealed class ChatSession(string id, AgentSession agentSession, string? owner = null)
+public sealed class ChatSession(string id, string? owner, AgentSession agentSession, SessionStore store)
 {
     public string Id { get; }
     public AgentSession AgentSession { get; }  // MAF conversation history
     public string? Owner { get; }              // User ID (null if auth off)
     
     public Dictionary<string, ToolApprovalRequestContent> PendingApprovals { get; }
+    public HashSet<string> ConsumedApprovals { get; }  // Confirmed in a turn that did not finish
     public Dictionary<string, PendingWorkflowInput> PendingInputs { get; }
     public Dictionary<string, PendingWorkflowApproval> PendingWorkflowApprovals { get; }
     
@@ -155,51 +157,20 @@ public sealed class ChatSession(string id, AgentSession agentSession, string? ow
 
 **File:** `ChatEndpoints.cs` → `PrepareTurnAsync()`
 
-```csharp
-var turn = new ChatTurn
-{
-    Error = null,
-    Reply = "...",
-    Progress = new List<string>(),
-    AgentInput = null,
-    Approvals = new List<ApprovalRequest>(),
-    Inputs = new List<InputRequest>()
-};
+The turn runs inside `session.RunExclusiveAsync()`, which takes the session lease and reloads the saved state.
+`PrepareTurnAsync` then decides what the request is:
 
-// 1. Acquire exclusive session lock (serializes concurrent requests)
-await session.RunExclusiveAsync(async ct => { ... }, cancellationToken);
+| Request | What happens |
+|---|---|
+| Answer to a workflow question (`input`) | The workflow is resumed through its continuation tool, without the model |
+| Decision on a workflow's approval (`approval`) | Same, with the approve or decline continuation |
+| Decision on a tool confirmation (`approval`) | It becomes a `ToolApprovalResponseContent` for the agent |
+| New `prompt` | Pending confirmations are declined, paused workflows are cancelled and the prompt goes to the agent |
 
-// 2. Resolve any pending approvals or inputs from previous turns
-if (request.Approval is { RequestId, Approved } decision)
-{
-    // User approved/rejected a tool call → remove from PendingApprovals
-    // Approval tool will be called or skipped based on decision
-}
+A decision is saved **before** anything runs, so it cannot be used twice. If the process stops during the turn, sending
+the same confirmation again is rejected with `404`, and a new prompt tells the model that the outcome is unknown.
 
-if (request.Input is { RequestId, Value } answer)
-{
-    // User answered a workflow question → remove from PendingInputs
-    // Workflow will be resumed with answer
-}
-
-// 3. Get user's tool access (role permissions)
-var userAccess = await accessProvider.GetAsync(cancellationToken);
-// Returns ToolAccess with:
-// - UserName (display name)
-// - Roles: Dict<ServerName, HashSet<RoleName>>
-//   e.g., { "Orders" → {"Read", "Create"}, "Inventory" → {"Read"} }
-// See ToolAccessProvider in Auth/ToolAccess.cs
-
-// 4. Add user's message to conversation history
-messages.Add(new ChatMessage(ChatRole.User, request.Prompt));
-
-// 5. Build agent input
-turn.AgentInput = new ChatCompletionOptions
-{
-    Messages = messages,
-    Tools = ...  // Selected by ToolContextProvider (see Phase 4)
-};
-```
+An investigation (`investigationOnly: true`) accepts no decisions.
 
 ---
 
@@ -216,7 +187,7 @@ protected override async ValueTask<AIContext> ProvideAIContextAsync(
     // 1. Get user's access (roles per server)
     var access = await accessProvider.GetAsync(cancellationToken);
     // In Entra mode: calls GetUserTokenAsync per server, extracts roles from token
-    // In Development mode: uses roles from dev user config
+    // In Development mode: same code, with locally signed tokens
     // See: Auth/ToolAccess.cs
 
     // 2. Extract keywords from user's latest message
@@ -237,46 +208,44 @@ protected override async ValueTask<AIContext> ProvideAIContextAsync(
     //   d. If Selection.Mode == Search:
     //      - Tokenize query: "show" + "orders"
     //      - Score each tool by keyword overlap
-    //      - Load playbooks matching keywords
-    //      - Keep forced tools (pinned, always-include, in-playbooks)
+    //      - Load skills matching keywords
+    //      - Keep forced tools (pinned, always-include, in skills)
     //      - Rank by score, interleave per server
     //      - Return top MaxTools (default 12)
 
-    // 4. Filter out blocked playbooks
-    // A playbook that needs a tool user can't access is removed
-    var blockedPlaybooks = selection.Playbooks
-        .Where(p => p.Body.Contains(deniedTool.Name))
+    // 4. Filter out blocked skills
+    // A skill that needs a tool the user can't access is removed
+    var denied = DeniedTools(access);
+    var blockedSkills = selection.Skills
+        .Where(skill => denied.Any(d => skill.Body.Contains(d.Tool.Name)))
         .ToList();
     selection = selection with
     {
-        Playbooks = [.. selection.Playbooks.Except(blockedPlaybooks)]
+        Skills = [.. selection.Skills.Except(blockedSkills)]
     };
 
     // 5. Generate AIContext for agent
-    var denied = DeniedTools(access);
-    // List of tools user cannot use → agent will refuse clearly
-
     return new AIContext
     {
         // Only ~5-12 most relevant tools offered
         Tools = [.. selection.Tools.Select(tool => tools[tool.Name])],
         
-        // Permissions guidance + tool guidance + playbook instructions
-        Instructions = PermissionGuidance(access, denied, blockedPlaybooks) 
+        // Permissions guidance + tool guidance + skill instructions
+        Instructions = PermissionGuidance(access, denied, blockedSkills)
                      + Guidance(selection)
     };
 }
 
 private static string PermissionGuidance(ToolAccess access, 
     List<(ToolDescriptor Tool, IReadOnlyList<RolePermission> Missing)> denied,
-    List<(Playbook Playbook, List<string> Missing)> blockedPlaybooks)
+    List<(Skill Skill, List<string> Missing)> blockedSkills)
 {
     // Generates guidance like:
     // "## Permissions
-    //  The user is alice.
+    //  The user is Dave.
     //  They are not authorized for:
     //  - Orders_CancelOrder: ... Missing: Orders.Cancel
-    //  - Procedure 'PlaceOrder': ... Missing: Orders.Create, Orders.Place"
+    //  - Skill \"resolve-complaint\". Missing: Orders.Cancel"
     //
     // Agent will see this and refuse clearly if user asks for denied action
 }
@@ -295,7 +264,7 @@ private static string PermissionGuidance(ToolAccess access,
 var Instructions = """
     You are the eShop.Nexus agent. Use tools when the user needs them.
     Tool names are prefixed with the system that owns them (e.g., Orders_GetOrderDetails).
-    Follow system guidance and playbooks when they apply.
+    Follow system guidance and skills when they apply.
     Emit only one tool call per response, then wait for its result.
     Act only within the user's permissions. If a tool says "Forbidden:",
     tell the user they lack permission and name the missing role.
@@ -310,7 +279,7 @@ Agent is a MAF `ChatClientAgent` with:
 - No hardcoded tools (all come from registry)
 - Generic instructions (no eShop knowledge)
 - Per-turn tool selection (via ToolContextProvider)
-- Tool approval & workflow support (via request filters & pause detection)
+- Tool confirmation (`ApprovalRequiredAIFunction`) and workflow pause detection
 
 ---
 
@@ -339,7 +308,7 @@ public sealed class McpAuthHandler : DelegatingHandler
         var token = user?.Identity?.IsAuthenticated == true
             ? await tokens.GetUserTokenAsync(user, "Orders", cancellationToken)
                 // On-behalf-of: exchanges user's token for Orders-scoped token
-                // Contains same roles + Orders as audience
+                // Audience is Orders; carries the user's Orders roles
             : await tokens.GetAppTokenAsync("Orders", cancellationToken);
                 // App token for startup discovery (no user request)
         
@@ -393,14 +362,16 @@ public static AddCallToolFilter(next => async (context, ct) =>
 
 ```
 Entra mode:
-  User token (global) → Orchestrator 
-    → OnBehouldOf exchange per server → Server-specific token (user's roles)
-    → Server checks token.Roles
+  Token for the orchestrator
+    → On-behalf-of exchange per server → token with that server's audience and roles
+    → Server checks the roles claim
 
 Development mode:
-  Orchestrator issues token locally with user's roles
-    → Server checks token.Roles
+  Orchestrator signs a token per server with the user's roles
+    → Server checks the roles claim
 ```
+
+See [Authentication & Authorization](./auth.md).
 
 ---
 
@@ -439,23 +410,7 @@ foreach (var content in contents)
                 // Stop calling tools (no retry)
             }
 
-            // 3. Check if tool requires approval (destructive tools)
-            if (NeedsApproval(tool, result))
-            {
-                var approval = new ApprovalRequest
-                {
-                    RequestId = Guid.NewGuid().ToString(),
-                    Tool = name,
-                    Arguments = result.Arguments
-                };
-                session.PendingApprovals[approval.RequestId] = ...;
-                turn.Approvals.Add(approval);
-                
-                // Pause: return to user asking for approval
-                // Next request: AskRequest.Approval = { RequestId, Approved: true/false }
-            }
-
-            // 4. Check if workflow paused
+            // 3. Check if workflow paused
             var pause = TrackPause(session, registry, name, result.Result);
             if (pause.Input is { } question)
             {
@@ -475,8 +430,13 @@ foreach (var content in contents)
                 turn.Approvals.Add(workflowApproval);
             }
 
-            // 5. Add result to agent history
+            // 4. Add result to agent history
             // Agent continues reasoning with the result
+            break;
+
+        case ToolApprovalRequestContent confirmation:
+            // A tool needs the user's confirmation; nothing has run yet.
+            // Stored in session.PendingApprovals and sent to the user, one at a time.
             break;
 
         case TextContent text:
@@ -492,11 +452,12 @@ foreach (var content in contents)
 
 Sessions can pause awaiting user input between tool calls.
 
-### Approval Request
+### Tool Confirmation
 
-Tool is marked `Destructive = true` and requires approval policy is set.
+`ToolPolicy` wraps a tool in `ApprovalRequiredAIFunction` when it needs confirmation. With the default
+`Tools:Approval=Mutating`, that is every tool not annotated read-only by a trusted server.
 
-**Scenario:** Agent proposes `Orders_CancelOrder(orderId="123")`
+**Scenario:** Agent proposes `Orders_CancelOrder(orderId="ORD-8472")`
 
 **Response to client:**
 ```json
@@ -504,11 +465,11 @@ Tool is marked `Destructive = true` and requires approval policy is set.
   "type": "approval",
   "requestId": "abc-123",
   "tool": "Orders_CancelOrder",
-  "arguments": {"orderId": "123"}
+  "arguments": {"orderId": "ORD-8472"}
 }
 ```
 
-**User decides:** Click Approve or Reject
+**User decides:** Confirm or cancel
 
 **Next request:**
 ```json
@@ -522,25 +483,8 @@ Tool is marked `Destructive = true` and requires approval policy is set.
 }
 ```
 
-**Orchestrator processes:**
-```csharp
-if (request.Approval is { RequestId: "abc-123", Approved: true })
-{
-    // Call approval tool on server
-    var result = await registry.CallAsync(
-        server: "Orders",
-        tool: "approveCall",
-        arguments: new { requestId: "abc-123" },
-        cancellationToken
-    );
-    // Server executes the original tool call
-}
-
-if (request.Approval is { Approved: false })
-{
-    // Decline: remove from PendingApprovals, agent continues
-}
-```
+The orchestrator records the decision, then hands it to the agent, which invokes the tool with the arguments the user
+reviewed. Permissions are checked again, by the orchestrator and by the server.
 
 ### Workflow Input Request
 
@@ -670,10 +614,10 @@ survive an orchestrator restart during a run but are intentionally cleared when 
 ## Key Design Points
 
 This walkthrough is also the source of truth for the current orchestrator design. The orchestrator owns tool
-discovery and selection, policy, playbooks, workflow plugin loading, session lifetime and the HTTP/streaming contract.
+discovery and selection, policy, skills, session lifetime and the HTTP/streaming contract.
 MAF owns the agent loop, conversation session model, streaming primitives and approval content types; MEAI owns the
 chat and function abstractions; MCP owns server discovery, tool calls and transport. Domain knowledge stays in MCP
-servers, playbooks and workflow plugins rather than in the generic orchestrator.
+servers and skills rather than in the generic orchestrator.
 
 | Design | Rationale |
 |--------|-----------|
@@ -682,10 +626,11 @@ servers, playbooks and workflow plugins rather than in the generic orchestrator.
 | **On-behalf-of (OBO) token exchange** | User's roles enforced by the actual server they'll call, not by orchestrator's cached snapshot. Servers do real authorization. |
 | **Per-turn tool selection** | Only ~5-12 tools offered per turn. Ranked by keyword relevance + user permissions. Reduces hallucination, keeps context focused. |
 | **Tool selection caching** | Version counter in registry invalidates cached tool lists when servers announce `tools/list_changed`. |
-| **Pause points (approvals, inputs)** | Destructive/risky tools require approval before execution. Workflows can ask clarifying questions. User controls flow. |
+| **Pause points (confirmations, inputs)** | Tools that change state require confirmation before execution. Workflows can ask clarifying questions. User controls flow. |
 | **No tool retries** | If a mutation fails, agent reports it faithfully. No silent retries that might lose context. Earlier successful changes remain applied. |
 | **Permission guidance** | Agent sees explicit list of tools it cannot use and roles they require. Refuses clearly instead of trying workarounds. |
 | **Read-only investigation** | A session mode filters tools to those marked read-only and refuses approval/input continuations that could change state. |
+| **Single-use confirmations** | A decision is saved before the tool runs, so it is never applied twice. |
 | **Shared agent, persisted per-session history** | One agent instance is shared, while each session snapshot is stored in PostgreSQL with its owner and pending proposals. |
 
 ---
@@ -722,7 +667,7 @@ servers, playbooks and workflow plugins rather than in the generic orchestrator.
 
 **Tool disappears mid-session:**
 - Registry version changed (`registry.Version++`)
-- Workflow or playbook cache invalidated
+- Tool list cache invalidated
 - Server announced `tools/list_changed`
 
 **Agent calling wrong tool:**

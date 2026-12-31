@@ -75,6 +75,11 @@ public sealed class FulfillOrderSaga(
     private async Task TryWarehouse(Progress row, string warehouse, IMessageHandlerContext context)
     {
         row.WarehouseId = warehouse;
+        if (ShippingPolicy.Misses(warehouse, Data.RequestedDeliveryBy))
+        {
+            await TryFallback(row, context);
+            return;
+        }
         row.ExtraCost = ShippingPolicy.ExtraCost(warehouse);
         row.OfferId = Data.OfferId = Guid.NewGuid();
         row.ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(configuration.GetValue("HoldSeconds", 1800));
@@ -88,6 +93,12 @@ public sealed class FulfillOrderSaga(
             row.ExpiresAt));
     }
 
+    // One fallback route in the demo. Exhaustion goes to support, never an infinite retry loop.
+    private Task TryFallback(Progress row, IMessageHandlerContext context) =>
+        row.WarehouseId == "UTR-01"
+            ? TryWarehouse(row, "AMS-01", context)
+            : Refer(row, context);
+
     public async Task Handle(HoldResult message, IMessageHandlerContext context)
     {
         var row = await Load(context);
@@ -95,11 +106,7 @@ public sealed class FulfillOrderSaga(
             return;
         if (!message.Held)
         {
-            // One fallback route in the demo. Exhaustion goes to support, never an infinite retry loop.
-            if (row.WarehouseId == "UTR-01")
-                await TryWarehouse(row, "AMS-01", context);
-            else
-                await Refer(row, context);
+            await TryFallback(row, context);
             return;
         }
         if (row.ExtraCost <= ShippingPolicy.AllowanceFor(row.ReplacementReason))
@@ -152,7 +159,10 @@ public sealed class FulfillOrderSaga(
     {
         var row = await Load(context);
         if (timeout.OfferId == Data.OfferId && row.Stage == "AwaitingApproval")
+        {
             await Release(row, context);
+            await context.Publish(new ShippingExpenseApprovalClosed(row.OrderId, row.OfferId));
+        }
     }
 
     private async Task Release(Progress row, IMessageHandlerContext context)
@@ -177,7 +187,10 @@ public sealed class FulfillOrderSaga(
     public async Task Handle(OrderCancelled message, IMessageHandlerContext context)
     {
         Data.OrderId = message.OrderId;
-        await Save(await Load(context), "Cancelled", context);
+        var row = await Load(context);
+        if (row.Stage == "AwaitingApproval")
+            await context.Publish(new ShippingExpenseApprovalClosed(row.OrderId, row.OfferId));
+        await Save(row, "Cancelled", context);
         MarkAsComplete();
     }
 

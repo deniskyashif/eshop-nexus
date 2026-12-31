@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using EShop.Contracts;
 using EShop.Nexus;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -71,15 +72,10 @@ public sealed class FulfillmentApi(
         var deadline = requestedDeliveryBy ?? progress.RequestedDeliveryBy;
         // Before a replacement is requested, estimate for a damaged order: the only reason Orders accepts.
         var allowance = ShippingPolicy.AllowanceFor(progress.ReplacementReason ?? ShippingPolicy.Damaged);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return [.. alternatives.Select(alternative =>
         {
-            var (method, arrival) = alternative.Warehouse switch
-            {
-                "AMS-01" => ("Saturday delivery", Next(today, DayOfWeek.Saturday)),
-                "UTR-01" => ("Friday collection 14:00–18:00", Next(today, DayOfWeek.Friday)),
-                _ => throw DomainError.BadRequest($"No delivery route from warehouse '{alternative.Warehouse}'.")
-            };
+            var (method, arrival) = ShippingPolicy.Route(alternative.Warehouse)
+                ?? throw DomainError.BadRequest($"No delivery route from warehouse '{alternative.Warehouse}'.");
             var extraCost = ShippingPolicy.ExtraCost(alternative.Warehouse);
             return new DeliveryOption(
                 alternative.Product,
@@ -90,12 +86,6 @@ public sealed class FulfillmentApi(
                 RequiresManagerApproval: extraCost > allowance,
                 MeetsRequestedDate: deadline is null || arrival <= deadline);
         })];
-    }
-
-    private static DateOnly Next(DateOnly date, DayOfWeek dayOfWeek)
-    {
-        var days = ((int)dayOfWeek - (int)date.DayOfWeek + 7) % 7;
-        return date.AddDays(days == 0 ? 7 : days);
     }
 
     [McpMeta(McpRoleAuthorization.RequiredRole, "Fulfillment.Approve")]
@@ -118,6 +108,7 @@ public sealed class FulfillmentApi(
         {
             await db.SaveChangesAsync();
             await session.SendLocal(new Decision(item.OrderId, offerId, approved));
+            await session.Publish(new ShippingExpenseApprovalClosed(item.OrderId, offerId));
             await session.Commit();
             return item;
         }

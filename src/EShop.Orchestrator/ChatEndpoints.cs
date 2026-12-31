@@ -396,6 +396,7 @@ public static partial class ChatEndpoints
                 return turn;
             }
             var value = answer.Value?.Trim() ?? "";
+            await session.CheckpointAsync(ct);
             var workflow = input.Workflow;
             turn.Progress.Add($"→ Resuming {workflow.Tool} ({input.Field}={value})");
             await ContinueAsync(turn, session, workflow, registry.CallAsync(workflow.Server, workflow.Continuation.Answer,
@@ -406,6 +407,7 @@ public static partial class ChatEndpoints
 
         if (request.Approval is { } decision && session.PendingWorkflowApprovals.Remove(decision.RequestId, out var approval))
         {
+            await session.CheckpointAsync(ct);
             var workflow = approval.Workflow;
             turn.Progress.Add(decision.Approved ? $"→ Resuming {workflow.Tool} (approved)" : $"✗ {workflow.Tool} declined");
             await ContinueAsync(turn, session, workflow, registry.CallAsync(workflow.Server, workflow.Continuation.Decide,
@@ -416,6 +418,17 @@ public static partial class ChatEndpoints
 
         if (request.Approval is null)
             await session.CancelPausedWorkflowsAsync(registry, ct);
+        else if (session.PendingApprovals.ContainsKey(request.Approval.RequestId))
+        {
+            // Saved before the tool can run, so that a confirmation is never used twice, even after a crash.
+            if (!session.ConsumedApprovals.Add(request.Approval.RequestId))
+            {
+                turn.Error = "This confirmation was already used and its outcome is unknown. " +
+                    "Check the current state before asking again.";
+                return turn;
+            }
+            await session.CheckpointAsync(ct);
+        }
         turn.AgentInput = BuildInput(session, request);
         if (turn.AgentInput is null)
             turn.Error = $"No pending approval '{request.Approval!.RequestId}'.";
@@ -521,8 +534,8 @@ public static partial class ChatEndpoints
 
     /// <summary>
     /// Turns the request into agent input. An approval decision becomes a <see cref="ToolApprovalResponseContent"/>
-    /// for the stored request; a new prompt implicitly declines any approvals still pending.
-    /// Returns null if the referenced approval is unknown.
+    /// for the stored request; any other pending approval is rejected, because every request needs a response.
+    /// A new prompt implicitly declines all pending approvals. Returns null if the referenced approval is unknown.
     /// </summary>
     private static List<ChatMessage>? BuildInput(ChatSession session, AskRequest request)
     {
@@ -532,24 +545,42 @@ public static partial class ChatEndpoints
             if (!session.PendingApprovals.Remove(decision.RequestId, out var pending))
                 return null;
             contents.Add(pending.CreateResponse(decision.Approved, decision.Approved ? null : "The user declined."));
+            contents.AddRange(session.PendingApprovals.Values.Select(p => p.CreateResponse(
+                false,
+                RejectionReason(
+                    session,
+                    p,
+                    "Not run: operations are confirmed one at a time. Propose it again if it is still needed."))));
         }
         else
         {
-            contents.AddRange(session.PendingApprovals.Values.Select(p => p.CreateResponse(false, "Superseded by a new request.")));
+            contents.AddRange(session.PendingApprovals.Values.Select(p => p.CreateResponse(
+                false,
+                RejectionReason(session, p, "Superseded by a new request."))));
         }
         session.PendingApprovals.Clear();
+        session.ConsumedApprovals.Clear();
 
         if (!string.IsNullOrWhiteSpace(request.Prompt))
             contents.Add(new TextContent(request.Prompt));
         return [new ChatMessage(ChatRole.User, contents)];
     }
 
+    private static string RejectionReason(ChatSession session, ToolApprovalRequestContent approval, string otherwise) =>
+        session.ConsumedApprovals.Contains(approval.RequestId)
+            ? "Outcome unknown: the user confirmed this earlier, but that turn was interrupted. Check the current state."
+            : otherwise;
+
+    /// <summary>Stores every approval request, but asks the user about only one at a time.</summary>
     private static List<ApprovalRequest> TrackApprovals(ChatSession session, IEnumerable<AIContent> contents)
     {
         var approvals = new List<ApprovalRequest>();
         foreach (var request in contents.OfType<ToolApprovalRequestContent>())
         {
+            var alreadyAsked = session.PendingApprovals.Count > 0;
             session.PendingApprovals[request.RequestId] = request;
+            if (alreadyAsked)
+                continue;
             var call = request.ToolCall as FunctionCallContent;
             approvals.Add(new ApprovalRequest(request.RequestId, call?.Name ?? "tool", call?.Arguments));
         }

@@ -15,7 +15,7 @@ builder.AddDemoDefaults();
 // Auth:Mode = None (default), Development (local demo users) or Entra (Entra ID + on-behalf-of).
 var auth = builder.AddOrchestratorAuth();
 
-// LLM backend (Ollama or Azure OpenAI).
+// OpenAI or Azure OpenAI.
 var (chatClient, llmName) = LlmSetup.Create(config);
 using var chatClientLifetime = chatClient;
 

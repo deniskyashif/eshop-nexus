@@ -19,6 +19,7 @@
     <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
     <Compile Include="../Shared/EShopAuth.cs" Link="Auth/EShopAuth.cs" />
+    <Compile Include="../Shared/LlmSetup.cs" Link="LlmSetup.cs" />
   </ItemGroup>
 
   <ItemGroup>

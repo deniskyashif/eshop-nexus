@@ -1,5 +1,6 @@
 using EShop.Customer;
 using EShop.Nexus;
+using Microsoft.Extensions.AI;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -7,7 +8,14 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.AddEndpoint<CustomerDb>("Customer", messaging: false);
 builder.Services.AddScoped<CustomerApi>();
-var tools = builder.Services.AddMcpServer().WithTools<CustomerApi>();
+// Created on first use, so that everything else works without a model.
+builder.Services.AddSingleton<IChatClient>(_ => LlmSetup.Create(builder.Configuration).Client);
+var tools = builder.Services
+    .AddMcpServer(o => o.ServerInstructions = """
+        Use InvestigateCustomerHistory to find out what a customer was told or promised before compensating them.
+        """)
+    .WithTools<CustomerApi>()
+    .WithTools<HistoryApi>();
 var settings = builder.AddEShopAuth(tools);
 var host = builder.Build();
 await host.Initialize<CustomerDb>("customer");

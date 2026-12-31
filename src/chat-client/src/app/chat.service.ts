@@ -8,7 +8,7 @@ export type StreamEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'progress'; message: string }
   | { type: 'approval'; requestId: string; tool: string; arguments: Record<string, unknown> | null }
-  | { type: 'input'; requestId: string; tool: string; field: string; question: string; options: string[]; error?: string | null }
+  | { type: 'input'; requestId: string; tool: string; field: string; question: string; options: string[] }
   | { type: 'forbidden'; tool: string; message: string }
   | { type: 'reply'; sessionId: string; reply: string }
   | { type: 'error'; error: string };

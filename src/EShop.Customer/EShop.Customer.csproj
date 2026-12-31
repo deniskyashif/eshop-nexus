@@ -8,10 +8,14 @@
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
+    <PackageReference Include="Microsoft.Agents.AI" Version="1.24.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.10.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.2" />
     <Compile Include="../Shared/DomainError.cs" Link="DomainError.cs" />
     <Compile Include="../Shared/EShopAuth.cs" Link="EShopAuth.cs" />
     <Compile Include="../Shared/McpRoleAuthorization.cs" Link="McpRoleAuthorization.cs" />
+    <Compile Include="../Shared/LlmSetup.cs" Link="LlmSetup.cs" />
+    <None Update="Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="../Shared/Endpoint.props" />

@@ -139,8 +139,7 @@ public sealed class ChatSession(string id, string? owner, AgentSession agentSess
     
     public Dictionary<string, ToolApprovalRequestContent> PendingApprovals { get; }
     public HashSet<string> ConsumedApprovals { get; }  // Confirmed in a turn that did not finish
-    public Dictionary<string, PendingWorkflowInput> PendingInputs { get; }
-    public Dictionary<string, PendingWorkflowApproval> PendingWorkflowApprovals { get; }
+    public Dictionary<string, PendingInput> PendingInputs { get; }
     
     public async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
     {
@@ -162,15 +161,14 @@ The turn runs inside `session.RunExclusiveAsync()`, which takes the session leas
 
 | Request | What happens |
 |---|---|
-| Answer to a workflow question (`input`) | The workflow is resumed through its continuation tool, without the model |
-| Decision on a workflow's approval (`approval`) | Same, with the approve or decline continuation |
+| Answer to a tool's question (`input`) | The tool is called again with the answer, without the model |
 | Decision on a tool confirmation (`approval`) | It becomes a `ToolApprovalResponseContent` for the agent |
-| New `prompt` | Pending confirmations are declined, paused workflows are cancelled and the prompt goes to the agent |
+| New `prompt` | Pending confirmations are declined, unanswered questions are dropped and the prompt goes to the agent |
 
 A decision is saved **before** anything runs, so it cannot be used twice. If the process stops during the turn, sending
 the same confirmation again is rejected with `404`, and a new prompt tells the model that the outcome is unknown.
 
-An investigation (`investigationOnly: true`) accepts no decisions.
+An investigation (`investigationOnly: true`) accepts no confirmations, and answers only for read-only tools.
 
 ---
 
@@ -279,7 +277,7 @@ Agent is a MAF `ChatClientAgent` with:
 - No hardcoded tools (all come from registry)
 - Generic instructions (no eShop knowledge)
 - Per-turn tool selection (via ToolContextProvider)
-- Tool confirmation (`ApprovalRequiredAIFunction`) and workflow pause detection
+- Tool confirmation (`ApprovalRequiredAIFunction`) and elicitation (`ElicitingFunction`)
 
 ---
 
@@ -410,24 +408,13 @@ foreach (var content in contents)
                 // Stop calling tools (no retry)
             }
 
-            // 3. Check if workflow paused
-            var pause = TrackPause(session, registry, name, result.Result);
-            if (pause.Input is { } question)
+            // 3. Check if the tool asked the user something (MCP elicitation)
+            if (calls.TryGetValue(result.CallId, out var origin) &&
+                TrackQuestion(session, origin, result) is { } question)
             {
-                // Workflow tool paused: asked user a question
-                session.PendingInputs[pause.RequestId] = 
-                    new PendingWorkflowInput(...);
+                // The call, its arguments and the question are saved; the turn has already ended.
+                // Next request: AskRequest.Input = { RequestId, Value }
                 turn.Inputs.Add(question);
-                
-                // Pause: return to user asking for answer
-                // Next request: AskRequest.Input = { RequestId, Value: "answer" }
-            }
-
-            if (pause.Approval is { } workflowApproval)
-            {
-                // Workflow needs approval before proceeding
-                session.PendingWorkflowApprovals[...] = ...;
-                turn.Approvals.Add(workflowApproval);
             }
 
             // 4. Add result to agent history
@@ -486,60 +473,38 @@ Sessions can pause awaiting user input between tool calls.
 The orchestrator records the decision, then hands it to the agent, which invokes the tool with the arguments the user
 reviewed. Permissions are checked again, by the orchestrator and by the server.
 
-### Workflow Input Request
+### Elicited Input
 
-A workflow tool paused asking the user a question.
+A tool can ask the user a question with
+[MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation).
 
-**Scenario:** `PlaceOrder_PlaceOrder` workflow paused asking about shipping
+**Scenario:** Bob asks *"What compensation was Emma promised?"* and the agent calls
+`Customer_InvestigateCustomerHistory`. The question doesn't say what to look for, so the Customer server returns a
+request for input before doing any work. `ElicitingFunction` ends the agent's turn.
 
 **Response to client:**
 ```json
 {
   "type": "input",
-  "requestId": "wf-789",
-  "tool": "PlaceOrder_PlaceOrder",
-  "field": "shippingMethod",
-  "question": "What shipping method?",
-  "options": ["Standard", "Express", "Overnight"],
-  "error": null
+  "requestId": "4f1c…",
+  "tool": "Customer_InvestigateCustomerHistory",
+  "field": "topic",
+  "question": "Should I look for a promised refund, goodwill points or both?",
+  "options": ["Refund", "Goodwill points", "Both"]
 }
 ```
-
-**User answers:** Selects "Express"
 
 **Next request:**
 ```json
 {
-  "prompt": null,
   "sessionId": "xyz",
-  "input": {
-    "requestId": "wf-789",
-    "value": "Express"
-  }
+  "input": { "requestId": "4f1c…", "value": "Goodwill points" }
 }
 ```
 
-**Orchestrator processes:**
-```csharp
-if (request.Input is { RequestId: "wf-789", Value: "Express" } answer)
-{
-    var pending = session.PendingInputs["wf-789"];
-    
-    // Resume workflow with answer
-    var result = await registry.CallAsync(
-        server: pending.Workflow.Server,              // "Orders"
-        tool: pending.Workflow.Continuation.Answer,   // "answerQuestion"
-        arguments: new 
-        {
-            runId = "wf-789",
-            [pending.Field] = answer.Value              // shippingMethod: "Express"
-        },
-        cancellationToken
-    );
-    
-    // Workflow continues; may ask more questions or complete
-}
-```
+The orchestrator calls the tool again with the same arguments. When the server repeats the question, the MCP client
+answers it and retries, and the Customer service runs its own agent. The orchestrator's agent then reports the findings.
+An answer that isn't one of the options makes the server ask again.
 
 ---
 
@@ -602,7 +567,7 @@ orchestrator.chat_sessions:
 ```
 
 The MAF session snapshot contains the prior user and assistant messages and tool results, so a follow-up can refer to
-the black desk without repeating the investigation. Pending tool-confirmation proposals and paused workflow references
+the black desk without repeating the investigation. Pending tool-confirmation proposals and elicited questions
 are stored alongside the snapshot so they can be safely resumed after an orchestrator restart.
 
 **Session ownership:** Every database read and turn lease is scoped to the session owner. A different user receives the
@@ -626,10 +591,10 @@ servers and skills rather than in the generic orchestrator.
 | **On-behalf-of (OBO) token exchange** | User's roles enforced by the actual server they'll call, not by orchestrator's cached snapshot. Servers do real authorization. |
 | **Per-turn tool selection** | Only ~5-12 tools offered per turn. Ranked by keyword relevance + user permissions. Reduces hallucination, keeps context focused. |
 | **Tool selection caching** | Version counter in registry invalidates cached tool lists when servers announce `tools/list_changed`. |
-| **Pause points (confirmations, inputs)** | Tools that change state require confirmation before execution. Workflows can ask clarifying questions. User controls flow. |
+| **Pause points (confirmations, inputs)** | Tools that change state require confirmation before execution. Tools can ask clarifying questions. User controls flow. |
 | **No tool retries** | If a mutation fails, agent reports it faithfully. No silent retries that might lose context. Earlier successful changes remain applied. |
 | **Permission guidance** | Agent sees explicit list of tools it cannot use and roles they require. Refuses clearly instead of trying workarounds. |
-| **Read-only investigation** | A session mode filters tools to those marked read-only and refuses approval/input continuations that could change state. |
+| **Read-only investigation** | A session mode filters tools to those marked read-only and refuses confirmations, and answers for tools that aren't read-only. |
 | **Single-use confirmations** | A decision is saved before the tool runs, so it is never applied twice. |
 | **Shared agent, persisted per-session history** | One agent instance is shared, while each session snapshot is stored in PostgreSQL with its owner and pending proposals. |
 

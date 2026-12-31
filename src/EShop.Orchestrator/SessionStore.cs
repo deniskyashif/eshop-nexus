@@ -28,29 +28,8 @@ public sealed class ChatSession(
 
     internal Guid LeaseId { get; set; }
 
-    /// <summary>Questions from paused workflows awaiting an answer.</summary>
-    public Dictionary<string, PendingWorkflowInput> PendingInputs { get; } = [];
-
-    /// <summary>Business workflow approvals awaiting the user's decision.</summary>
-    public Dictionary<string, PendingWorkflowApproval> PendingWorkflowApprovals { get; } = [];
-
-    /// <summary>Abandons paused workflow runs through their owner server when this chat is deleted.</summary>
-    public async Task CancelPausedWorkflowsAsync(ToolRegistry registry, CancellationToken cancellationToken)
-    {
-        var paused = PendingInputs.Select(p => (p.Key, p.Value.Workflow))
-            .Concat(PendingWorkflowApprovals.Select(p => (p.Key, p.Value.Workflow)))
-            .ToList();
-        PendingInputs.Clear();
-        PendingWorkflowApprovals.Clear();
-        foreach (var (requestId, workflow) in paused)
-        {
-            await registry.CallAsync(
-                workflow.Server,
-                workflow.Continuation.Cancel,
-                new Dictionary<string, object?> { ["runId"] = requestId },
-                cancellationToken);
-        }
-    }
+    /// <summary>Questions elicited by tools, awaiting the user's answer.</summary>
+    public Dictionary<string, PendingInput> PendingInputs { get; } = [];
 
     /// <summary>Serializes access across requests and orchestrator instances, then saves the resulting state.</summary>
     public async Task<T> RunExclusiveAsync<T>(
@@ -83,10 +62,6 @@ public sealed class ChatSession(
         PendingInputs.Clear();
         foreach (var (id, value) in state.PendingInputs)
             PendingInputs[id] = value;
-
-        PendingWorkflowApprovals.Clear();
-        foreach (var (id, value) in state.PendingWorkflowApprovals)
-            PendingWorkflowApprovals[id] = value;
     }
 
     internal async Task<PersistedSession> CaptureAsync(AIAgent agent, CancellationToken cancellationToken)
@@ -106,21 +81,16 @@ public sealed class ChatSession(
         return new PersistedSession(
             serializedAgent,
             approvals,
-            new Dictionary<string, PendingWorkflowInput>(PendingInputs),
-            new Dictionary<string, PendingWorkflowApproval>(PendingWorkflowApprovals));
+            new Dictionary<string, PendingInput>(PendingInputs));
     }
 }
 
-/// <summary>A workflow tool run that can be continued by user input, approval, or cancellation.</summary>
-public sealed record PausedWorkflow(string Tool, string Server, ToolContinuation Continuation);
-
-public sealed record PendingWorkflowInput(
-    PausedWorkflow Workflow,
-    string Field,
-    string Question,
-    IReadOnlyList<string> Options);
-
-public sealed record PendingWorkflowApproval(PausedWorkflow Workflow);
+/// <summary>A tool call to repeat once the user answers, with the answers already given to it.</summary>
+public sealed record PendingInput(
+    string Tool,
+    IDictionary<string, object?> Arguments,
+    IReadOnlyDictionary<string, string> Answers,
+    ElicitedQuestion Question);
 
 internal sealed record PersistedToolApproval(
     string RequestId,
@@ -132,8 +102,7 @@ internal sealed record PersistedToolApproval(
 internal sealed record PersistedSession(
     JsonElement Agent,
     IReadOnlyList<PersistedToolApproval> PendingApprovals,
-    IReadOnlyDictionary<string, PendingWorkflowInput> PendingInputs,
-    IReadOnlyDictionary<string, PendingWorkflowApproval> PendingWorkflowApprovals);
+    IReadOnlyDictionary<string, PendingInput> PendingInputs);
 
 /// <summary>PostgreSQL-backed, owner-scoped sessions with a cross-instance database lease.</summary>
 public sealed class SessionStore
@@ -144,14 +113,12 @@ public sealed class SessionStore
 
     private readonly string connectionString;
     private readonly AIAgent agent;
-    private readonly ToolRegistry registry;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Gates = new();
 
-    public SessionStore(string connectionString, AIAgent agent, ToolRegistry registry)
+    public SessionStore(string connectionString, AIAgent agent)
     {
         this.connectionString = connectionString;
         this.agent = agent;
-        this.registry = registry;
     }
 
     public AIAgent Agent => agent;
@@ -388,14 +355,6 @@ public sealed class SessionStore
         await AcquireLeaseAsync(session, leaseId, cancellationToken);
         try
         {
-            var state = await ReadStateAsync(id, cancellationToken);
-            if (state is null)
-                return false;
-            session.Restore(
-                await agent.DeserializeSessionAsync(state.Agent, cancellationToken: cancellationToken),
-                state);
-            await session.CancelPausedWorkflowsAsync(registry, cancellationToken);
-
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync(cancellationToken);
             await using var command = new NpgsqlCommand("""

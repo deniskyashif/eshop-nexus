@@ -56,6 +56,19 @@ Tool handling is configured in `EShop.Orchestrator/appsettings.json` (see [ARCHI
 Standard .NET environment overrides work, e.g. `Llm__Model=...` or
 `Tools__Selection__Mode=Search`; set them in the AppHost environment or its `WithEnvironment` calls.
 
+## Agents behind tools and elicitation
+
+`InvestigateCustomerHistory` runs Customer's own agent (`EShop.Customer/HistoryApi.cs`) with its own instructions,
+[skill](EShop.Customer/Skills/investigate-compensation/SKILL.md), session and two private tools that search and read
+one customer's correspondence. The transcripts stay in Customer; the orchestrator receives findings and references.
+The AppHost gives Customer the same `Llm` settings as the orchestrator.
+
+When the question doesn't say what to look for, the tool asks through
+[MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation): refund, goodwill points
+or both. The orchestrator ends the agent's turn, stores the pending call in the session and shows the question. When the
+user answers, it calls the tool again and supplies the answer. The model never answers for the user. This works for any
+MCP server that elicits a single field, and only if the server asks before it changes anything.
+
 ## Authentication and authorization
 
 The AppHost defaults to local **Development** auth, with demo users and roles. Set `Demo__Auth` to `None` or `Entra`
@@ -129,8 +142,7 @@ the orchestrator rather than on an MCP server, and every signed-in user can use 
 | `Guide_FindCode` | A curated map from concepts to files and symbols (`Guide/CodeMap.cs`) |
 
 The Guide tools are offered only when a request looks like a question about the system itself (keyword check
-in `GuideTools.IsLearningRequest`), so business requests are not affected. Turn them off with
-`Guide:Enabled=false`.
+in `GuideTools.IsLearningRequest`), so business requests are not affected. Learning mode is always on.
 
 ## APIs
 
@@ -140,7 +152,7 @@ Each service exposes its tools at `/mcp` and the matching REST routes below.
 |---|---|---|
 | Inventory :5101 | `GET /stock`, `GET /stock/{sku}/{warehouseId}` | `ListInventory`, `GetStockLevel`, `FindAlternatives` |
 | Orders :5102 | `GET /orders`, `GET /orders/{id}`, `POST /orders`, `POST /orders/{id}/replacement`, `/cancel`, `/dispatch` | `ListOrders`, `GetOrderDetails`, `PlaceOrder`, `RequestReplacement`, `CancelOrder`, `ShipOrder` |
-| Customer :5103 | `GET /customers`, `GET /customers/{id}`, `POST /customers`, `POST /customers/{id}/loyalty?orderId=…`, `/interactions` | `ListCustomers`, `GetCustomerProfile`, `CreateCustomer`, `AwardGoodwillPoints`, `LogInteraction` |
+| Customer :5103 | `GET /customers`, `GET /customers/{id}`, `POST /customers`, `POST /customers/{id}/loyalty?orderId=…`, `/interactions` | `ListCustomers`, `GetCustomerProfile`, `CreateCustomer`, `AwardGoodwillPoints`, `LogInteraction`, `InvestigateCustomerHistory` (MCP only) |
 | Fulfillment :5104 | `GET /status/{orderId}`, `GET /pending-approvals`, `POST /shipping-offers/{offerId}/approve`, `/decline` | `GetStatus`, `GetDeliveryOptions`, `ListPendingApprovals` |
 
 The orchestrator at :5100 exposes:

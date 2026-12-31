@@ -62,12 +62,14 @@ The orchestrator and the services keep their state in PostgreSQL, each in its ow
 | Concern | Source |
 |---|---|
 | **Tools** | MCP servers in `Mcp` config; namespaced `{Server}_{Tool}` to prevent collisions |
-| **Tool metadata** | Each tool's `_meta` object: required roles, dependencies, guidance, continuation tools |
+| **Tool metadata** | Each tool's `_meta` object: required roles, dependencies, guidance |
 | **System guidance** | MCP server instructions sent during handshake (domain knowledge, rules) |
 | **Skills** | Markdown procedures loaded from the orchestrator's `Skills/` directory |
 | **Tool visibility** | `ToolPolicy` gates tools by user roles, interaction mode and policy |
 | **Tool selection** | `All` or `Search` (relevant tools, pinned skills and recently used tools) |
 | **Tool confirmation** | Mutating or unannotated tools require explicit confirmation by default; each is used once |
+| **Elicitation** | A tool's question ends the turn; the user's answer repeats the call, without the model |
+| **Agent behind a tool** | Customer runs its own agent for `InvestigateCustomerHistory`; transcripts stay in Customer |
 | **Business approval** | Fulfillment owns approval state; the Work API submits a manager's HTTP decision |
 | **Sessions** | PostgreSQL snapshots in the orchestrator schema; owner checks and a cross-instance lease |
 
@@ -115,12 +117,13 @@ Paths are relative to `src/`.
 | `Shared/Endpoint.cs` | RabbitMQ transport, PostgreSQL SQL persistence and transactional outbox setup for message endpoints |
 | `Shared/DomainError.cs` | Validation and domain errors deriving from `McpException`; REST middleware maps them to HTTP Problem Details |
 | `EShop.Orchestrator/Program.cs` | Reads config, sets up auth, model, MCP registry, PostgreSQL sessions, RabbitMQ invalidation subscription and APIs |
-| `EShop.Orchestrator/LlmSetup.cs` | Builds the Responses API client for OpenAI or Azure OpenAI and adapts it to `IChatClient` |
+| `Shared/LlmSetup.cs` | Builds the Responses API client for OpenAI or Azure OpenAI and adapts it to `IChatClient` |
 | `EShop.Orchestrator/NexusAgent.cs` | Generic system instructions and chat options; builds the shared Microsoft Agent Framework `ChatClientAgent` |
-| `EShop.Orchestrator/Tools/` | Tool registry, namespacing, discovery refresh, policy, selector, skills and per-turn context provider |
+| `EShop.Orchestrator/Tools/` | Tool registry, namespacing, discovery refresh, elicitation, policy, selector, skills and per-turn context provider |
+| `EShop.Customer/HistoryApi.cs` | Customer's own agent behind `InvestigateCustomerHistory`, with its skill in `Skills/` |
 | `EShop.Orchestrator/WorkInbox.cs` | Work API bridge to Fulfillment HTTP endpoints using the current user's delegated token |
 | `EShop.Orchestrator/SessionStore.cs` | PostgreSQL session snapshots, pending interaction state and cross-instance request leases |
-| `EShop.Orchestrator/ChatEndpoints.cs` | Owner-scoped chat endpoints; streams NDJSON and resumes confirmed tool proposals or paused workflows |
+| `EShop.Orchestrator/ChatEndpoints.cs` | Owner-scoped chat endpoints; streams NDJSON and resumes confirmed tool proposals or answered questions |
 | `EShop.Orchestrator/Auth/` | `AuthSetup` (modes, sign-in endpoints), `DownstreamTokens` (development and Entra OBO token providers, `McpAuthHandler`), `ToolAccess` (the user's roles per server) |
 | `Shared/EShopAuth.cs`, `Shared/McpRoleAuthorization.cs` | Auth settings and JWT validation shared by all services; per-tool role enforcement on the MCP servers |
 | `scripts/setup-entra.sh` | Creates the Entra ID app registrations, app roles, consent and demo users, and writes `appsettings.Auth.json` |
@@ -137,7 +140,7 @@ together. Aspire does not attach a PostgreSQL data volume.
 
 ## LLM & MCP Config
 
-The orchestrator uses one client for OpenAI and Azure OpenAI, configured by `Llm:Endpoint`, `Llm:Model` (the deployment name on Azure) and `Llm:ApiKey`, and calls the Responses API. Aspire builds and runs the services from source. `/api/info` exposes the model and tools grouped by server.
+The orchestrator and Customer each use a client for OpenAI or Azure OpenAI, configured by `Llm:Endpoint`, `Llm:Model` (the deployment name on Azure) and `Llm:ApiKey`, and calls the Responses API. Aspire builds and runs the services from source. `/api/info` exposes the model and tools grouped by server.
 
 ---
 

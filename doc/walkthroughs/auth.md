@@ -121,7 +121,7 @@ A role value is `{Server}.{Permission}`, e.g. `Orders.Cancel`.
 | `Orders.Place` | `PlaceOrder`, `RequestReplacement` |
 | `Orders.Cancel` | `CancelOrder` |
 | `Orders.Fulfill` | `ShipOrder` |
-| `Customer.Read` | `ListCustomers`, `GetCustomerProfile` |
+| `Customer.Read` | `ListCustomers`, `GetCustomerProfile`, `InvestigateCustomerHistory` |
 | `Customer.Write` | `CreateCustomer`, `LogInteraction` |
 | `Customer.Loyalty` | `AwardGoodwillPoints` |
 | `Fulfillment.Read` | `GetStatus`, `GetDeliveryOptions` |

@@ -168,7 +168,7 @@ export class App implements OnInit {
     this.run(null, { requestId: approval.requestId, approved });
   }
 
-  /** Answer a question from a paused workflow (e.g. which product). The updated call then needs a new approval. */
+  /** Answer a question a tool asked (MCP elicitation). */
   answer(input: Input, value: string) {
     value = value.trim();
     if (this.busy() || input.decided || !value) return;
@@ -219,7 +219,7 @@ export class App implements OnInit {
         approvals.push({ requestId: e.requestId, tool: e.tool, arguments: Object.entries(e.arguments ?? {}) });
       }
       else if (e.type === 'input') {
-        inputs.push({ requestId: e.requestId, tool: e.tool, field: e.field, question: e.question, options: e.options, error: e.error, value: '' });
+        inputs.push({ requestId: e.requestId, tool: e.tool, field: e.field, question: e.question, options: e.options, value: '' });
       }
       else if (e.type === 'reply') {
         finished = true;

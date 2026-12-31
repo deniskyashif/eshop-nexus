@@ -14,16 +14,39 @@ public sealed record Profile(string CustomerId, string Name)
 
 public sealed record Award(string OrderId, string CustomerId, int Points);
 
+public sealed record Conversation(
+    string ConversationId,
+    string CustomerId,
+    DateOnly OccurredOn,
+    string Channel,
+    string Transcript);
+
 public sealed class CustomerDb(DbContextOptions<CustomerDb> options) : DbContext(options)
 {
     public DbSet<Profile> Profiles => Set<Profile>();
     public DbSet<Award> Awards => Set<Award>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema("customer");
         model.Entity<Profile>().HasKey(x => x.CustomerId);
         model.Entity<Award>().HasKey(x => x.OrderId);
+        model.Entity<Conversation>().HasKey(x => x.ConversationId);
+        model.Entity<Conversation>().HasData(
+            new Conversation("CALL-2031", "CUST-901", new DateOnly(2026, 12, 21), "Phone", """
+                Emma: The oak desk I received this morning has a deep scratch across the top.
+                Sam (Customer Support): I'm sorry about that. I'll add 100 goodwill points to your account
+                once the replacement is arranged.
+                Emma: Thank you. I still need a desk before we open.
+                """),
+            new Conversation("EMAIL-2044", "CUST-901", new DateOnly(2026, 12, 23), "Email", """
+                From Emma, about ORD-8472: I've heard nothing since I spoke to Sam (call CALL-2031).
+                Please refund me immediately.
+                """),
+            new Conversation("CHAT-1890", "CUST-901", new DateOnly(2026, 10, 5), "Chat", """
+                Emma asked whether the oak desk is available 140 cm wide. Support confirmed that it is.
+                """));
         model.Entity<Profile>().HasData(new Profile("CUST-901", "Emma") { LoyaltyPoints = 1200 });
     }
 }

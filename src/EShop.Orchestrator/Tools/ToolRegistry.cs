@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
@@ -9,8 +10,7 @@ namespace EShop.Orchestrator.Tools;
 /// <summary>
 /// A tool the orchestrator can offer to the agent. <see cref="Name"/> is unique and model-facing: MCP tools are
 /// namespaced as <c>{Source}_{LocalName}</c>. The optional fields come from the tool's <c>_meta</c>:
-/// <see cref="Uses"/> and <see cref="Guidance"/> for workflow tools, <see cref="Continuation"/> for workflows that can
-/// pause for the user, and <see cref="UserOnly"/> for tools only the orchestrator calls, with the user's input.
+/// <see cref="Uses"/> and <see cref="Guidance"/> for workflow tools.
 /// </summary>
 public sealed record ToolDescriptor(
     string Name,
@@ -21,9 +21,7 @@ public sealed record ToolDescriptor(
     bool Destructive,
     string? Guidance = null,
     string? RequiredRole = null,
-    IReadOnlyList<ToolReference>? Uses = null,
-    ToolContinuation? Continuation = null,
-    bool UserOnly = false)
+    IReadOnlyList<ToolReference>? Uses = null)
 {
     public string Description => Function.Description;
 }
@@ -31,11 +29,11 @@ public sealed record ToolDescriptor(
 /// <summary>An MCP tool addressed by its server (as configured) and its own name.</summary>
 public sealed record ToolReference(string Server, string Tool);
 
-/// <summary>The tools (on the same server) that continue a paused workflow run: answer a question, decide an approval, cancel.</summary>
-public sealed record ToolContinuation(string Answer, string Decide, string Cancel);
-
-/// <summary>The outcome of a tool call: the text payload, and whether the tool reported an error.</summary>
-public sealed record ToolResult(bool IsError, string Text);
+/// <summary>
+/// The outcome of a direct tool call: the text payload, and whether the tool reported an error. <see cref="Question"/> is
+/// set instead when the tool needs another answer from the user.
+/// </summary>
+public sealed record ToolResult(bool IsError, string Text, ElicitedQuestion? Question = null);
 
 /// <summary>An app role a user needs on a tool source (MCP server) to use a tool.</summary>
 public sealed record RolePermission(string Server, string Role);
@@ -54,8 +52,6 @@ public sealed class ToolRegistry : IAsyncDisposable
         public const string RequiredRole = "eshop.nexus/requiredRole";
         public const string Uses = "eshop.nexus/uses";
         public const string Guidance = "eshop.nexus/guidance";
-        public const string Continuation = "eshop.nexus/continuation";
-        public const string UserOnly = "eshop.nexus/userOnly";
     }
 
     private readonly List<McpClient> clients = [];
@@ -124,7 +120,8 @@ public sealed class ToolRegistry : IAsyncDisposable
                 options,
                 new HttpClient(handlerFactory(name)) { Timeout = Timeout.InfiniteTimeSpan },
                 ownsHttpClient: true);
-        var client = await McpClient.CreateAsync(transport, cancellationToken: cancellationToken);
+        var clientOptions = new McpClientOptions { Handlers = new() { ElicitationHandler = Elicitation.HandleAsync } };
+        var client = await McpClient.CreateAsync(transport, clientOptions, cancellationToken: cancellationToken);
         clients.Add(client);
 
         handlers.Add(client.RegisterNotificationHandler(NotificationMethods.ToolListChangedNotification, async (_, ct) =>
@@ -152,15 +149,12 @@ public sealed class ToolRegistry : IAsyncDisposable
             // Annotations are only hints: a server we don't trust cannot exempt its tools from confirmation.
             var readOnly = trustedServers.Contains(server) && annotations?.ReadOnlyHint == true;
             var meta = tool.ProtocolTool.Meta;
-            return new ToolDescriptor($"{server}_{tool.Name}", server, tool.Name, tool.WithName($"{server}_{tool.Name}"),
+            var function = new ElicitingFunction(tool.WithName($"{server}_{tool.Name}"));
+            return new ToolDescriptor($"{server}_{tool.Name}", server, tool.Name, function,
                 readOnly, Destructive: !readOnly && (annotations?.DestructiveHint ?? true),
                 Guidance: meta?[Meta.Guidance]?.GetValue<string>(),
                 RequiredRole: meta?[Meta.RequiredRole]?.GetValue<string>(),
-                Uses: Uses(meta?[Meta.Uses]),
-                Continuation: meta?[Meta.Continuation] is JsonObject continuation
-                    ? new ToolContinuation(Text(continuation, "answer"), Text(continuation, "decide"), Text(continuation, "cancel"))
-                    : null,
-                UserOnly: meta?[Meta.UserOnly]?.GetValue<bool>() == true);
+                Uses: Uses(meta?[Meta.Uses]));
         });
         Publish(new ToolSource(server, client.ServerInstructions, [.. tools]),
             discovered.Select(tool => KeyValuePair.Create(Key(server, tool.Name), tool)));
@@ -171,8 +165,6 @@ public sealed class ToolRegistry : IAsyncDisposable
         ? [.. array.Select(use => use?.GetValue<string>().Split('/', 2) is [var server, var tool] ? new ToolReference(server, tool)
             : new ToolReference("?", use?.ToString() ?? ""))]
         : null;
-
-    private static string Text(JsonObject json, string name) => json[name]?.GetValue<string>() ?? "";
 
     private void Publish(ToolSource source, IEnumerable<KeyValuePair<string, McpClientTool>> raw)
     {
@@ -191,10 +183,15 @@ public sealed class ToolRegistry : IAsyncDisposable
     }
 
     /// <summary>
-    /// Calls <paramref name="tool"/> on <paramref name="server"/> directly, e.g. a workflow continuation with the user's answer.
-    /// Tool errors, transport failures and unknown tools are returned as <see cref="ToolResult.IsError"/>; only cancellation throws.
+    /// Calls <paramref name="tool"/> on <paramref name="server"/> directly with the user's <paramref name="answers"/> to the
+    /// questions it elicited. Tool errors, transport failures and unknown tools are returned as
+    /// <see cref="ToolResult.IsError"/>; only cancellation throws.
     /// </summary>
-    public async Task<ToolResult> CallAsync(string server, string tool, IReadOnlyDictionary<string, object?> arguments,
+    public async Task<ToolResult> CallAsync(
+        string server,
+        string tool,
+        IReadOnlyDictionary<string, object?> arguments,
+        IReadOnlyDictionary<string, string> answers,
         CancellationToken cancellationToken)
     {
         if (!rawTools.TryGetValue(Key(server, tool), out var mcpTool))
@@ -202,9 +199,14 @@ public sealed class ToolRegistry : IAsyncDisposable
 
         try
         {
+            using var scope = Elicitation.Answer(answers);
             var result = await mcpTool.CallAsync(arguments, cancellationToken: cancellationToken);
             var text = string.Join('\n', result.Content.OfType<TextContentBlock>().Select(block => block.Text));
             return new ToolResult(result.IsError == true, text);
+        }
+        catch (ElicitationRequiredException pause)
+        {
+            return new ToolResult(false, "", pause.Question);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

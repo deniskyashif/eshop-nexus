@@ -8,7 +8,6 @@ export interface Input {
   field: string;
   question: string;
   options: string[];
-  error?: string | null;
   value: string;
   decided?: boolean;
 }
@@ -99,6 +98,7 @@ export const STARTERS: Starter[] = [
   { icon: '🔎', label: 'Check stock for a SKU', prompt: 'Check the stock level for SKU ', tool: 'GetStockLevel', send: false },
   { icon: '🛒', label: 'Place an order', prompt: 'Place an order for customer ', tool: 'PlaceOrder', send: false },
   { icon: '⭐', label: 'Customer loyalty profile', prompt: 'Show the loyalty profile for customer ', tool: 'GetCustomerProfile', send: false },
+  { icon: '🗂️', label: 'What was promised?', prompt: 'What compensation was Emma promised for ORD-8472, if any?', tool: 'InvestigateCustomerHistory', send: true },
   { icon: '👥', label: 'List customers', prompt: 'List all customers.', tool: 'ListCustomers', send: true }
 ];
 

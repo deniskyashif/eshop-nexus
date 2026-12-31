@@ -38,7 +38,7 @@ public sealed class GuideTools
     [
         "architecture", "architect", "design", "how", "why", "explain", "learn", "understand", "internal",
         "poc", "nexus", "orchestrator", "agent", "maf", "framework", "llm", "model", "prompt", "instruction",
-        "mcp", "server", "tool", "catalog", "meta", "annotation", "skill", "workflow", "executor", "continuation",
+        "mcp", "server", "tool", "catalog", "meta", "annotation", "skill", "workflow", "elicitation",
         "auth", "authentication", "authorization", "permission", "role", "token", "jwt", "entra", "obo", "access",
         "session", "stream", "approval", "code", "implement", "implemented", "file", "flow", "guide", "tour"
     ];
@@ -88,7 +88,7 @@ public sealed class GuideTools
                 "Optionally for one tool."),
             Create(FindCode, "FindCode",
                 "Find where a concept is implemented (file and symbol). Areas: startup, llm, agent, mcp, chat, " +
-                "auth, workflow, ui, guide.")
+                "auth, ui, guide.")
         ];
     }
 
@@ -221,9 +221,6 @@ public sealed class GuideTools
         if (tool.Uses is { Count: > 0 } uses)
             text.AppendLine($"Uses (calls these tools itself, with the user's identity): " +
                 string.Join(", ", uses.Select(u => $"{u.Server}/{u.Tool}")));
-        if (tool.Continuation is { } c)
-            text.AppendLine($"Continuation (user-only tools that resume a paused run): answer={c.Answer}, " +
-                $"decide={c.Decide}, cancel={c.Cancel}. The orchestrator calls them directly with the user's input.");
         if (!string.IsNullOrWhiteSpace(tool.Guidance))
             text.AppendLine("Guidance added to the agent prompt when offered:").AppendLine(tool.Guidance.Trim());
         return text.ToString();
@@ -321,10 +318,8 @@ public sealed class GuideTools
             tool.ReadOnly ? "read-only" : tool.Destructive ? "destructive" : "mutating"
         };
         if (tool.RequiredRole is { } role) traits.Add($"role {role}");
-        if (tool.UserOnly) traits.Add("user-only (never offered to the model)");
-        else if (!policy.IsVisible(tool)) traits.Add("hidden from the agent by config");
+        if (!policy.IsVisible(tool)) traits.Add("hidden from the agent by config");
         if (policy.RequiresApproval(tool)) traits.Add("requires approval");
-        if (tool.Continuation is not null) traits.Add("workflow (can pause for input/approval)");
         if (tool.Uses is { Count: > 0 }) traits.Add($"uses {tool.Uses.Count} other tools");
         return string.Join(", ", traits);
     }

@@ -71,8 +71,7 @@ var orchestrator = Service(
     .WithReference(rabbitmq)
     .WaitFor(database)
     .WaitFor(rabbitmq)
-    .WithEnvironment("Fulfillment__BaseUrl", ReferenceExpression.Create($"{fulfillment.GetEndpoint("demo")}"))
-    .WithEnvironment("Guide__Enabled", Setting("Guide:Enabled") ?? "false");
+    .WithEnvironment("Fulfillment__BaseUrl", ReferenceExpression.Create($"{fulfillment.GetEndpoint("demo")}"));
 // NServiceBus assumes the management API is on port 15672, but Aspire publishes it on a dynamic host port.
 foreach (var service in new[] { inventory, fulfillment, orders, orchestrator })
     service.WithEnvironment("RabbitMQ__ManagementUrl", rabbitmq.GetEndpoint("management"));
@@ -83,18 +82,25 @@ foreach (var (key, value) in builder.Configuration.GetSection("Tools").AsEnumera
 }
 
 if (builder.ExecutionContext.IsPublishMode)
-    orchestrator
-        .WithEnvironment(
-            "Llm__Endpoint",
-            builder.AddParameter("llm-endpoint", "https://api.openai.com/v1", publishValueAsDefault: true))
-        .WithEnvironment("Llm__Model", builder.AddParameter("llm-model"))
-        .WithEnvironment("Llm__ApiKey", builder.AddParameter("llm-api-key", secret: true));
+{
+    var endpoint = builder.AddParameter("llm-endpoint", "https://api.openai.com/v1", publishValueAsDefault: true);
+    var model = builder.AddParameter("llm-model");
+    var apiKey = builder.AddParameter("llm-api-key", secret: true);
+    foreach (var service in new[] { orchestrator, customer })
+        service
+            .WithEnvironment("Llm__Endpoint", endpoint)
+            .WithEnvironment("Llm__Model", model)
+            .WithEnvironment("Llm__ApiKey", apiKey);
+}
 else
 {
+    // Customer runs an agent of its own, so it gets the orchestrator's settings, user secrets included.
     foreach (var name in new[] { "Endpoint", "Model", "ApiKey" })
     {
-        if (builder.Configuration[$"Llm:{name}"] is { Length: > 0 } value)
-            orchestrator.WithEnvironment($"Llm__{name}", value);
+        if (Setting($"Llm:{name}") is not { Length: > 0 } value)
+            continue;
+        orchestrator.WithEnvironment($"Llm__{name}", value);
+        customer.WithEnvironment($"Llm__{name}", value);
     }
 }
 

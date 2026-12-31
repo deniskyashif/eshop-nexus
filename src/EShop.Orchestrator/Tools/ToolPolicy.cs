@@ -4,7 +4,7 @@ namespace EShop.Orchestrator.Tools;
 
 public enum ApprovalMode
 {
-    /// <summary>Only tools configured to need approval (workflows ask for approval themselves).</summary>
+    /// <summary>Only tools configured to need approval.</summary>
     Declared,
     /// <summary>Additionally every tool whose MCP annotations mark it destructive.</summary>
     Destructive,
@@ -15,7 +15,7 @@ public enum ApprovalMode
 /// <summary>Per-tool overrides from <c>Tools:Policies:{toolName}</c>.</summary>
 public sealed class ToolPolicyOverride
 {
-    /// <summary>False hides the tool from the agent; workflows on its server can still use it.</summary>
+    /// <summary>False hides the tool from the agent.</summary>
     public bool? Visible { get; set; }
     public bool? RequiresApproval { get; set; }
 }
@@ -35,19 +35,14 @@ public sealed class ToolPolicy
         overrides = config.GetSection("Tools:Policies").Get<Dictionary<string, ToolPolicyOverride>>() ?? [];
     }
 
-    /// <summary>User-only tools (workflow continuations) are never visible: the model must not answer or approve for the user.</summary>
-    public bool IsVisible(ToolDescriptor tool) => !tool.UserOnly && (Override(tool)?.Visible ?? true);
+    public bool IsVisible(ToolDescriptor tool) => Override(tool)?.Visible ?? true;
 
-    /// <summary>
-    /// Tools with a <see cref="ToolDescriptor.Continuation"/> ask for approval themselves, once the change is fully
-    /// resolved, so the approval mode does not gate them upfront; a per-tool override still can.
-    /// </summary>
-    public bool RequiresApproval(ToolDescriptor tool) => Override(tool)?.RequiresApproval ?? (tool.Continuation is null && approval switch
+    public bool RequiresApproval(ToolDescriptor tool) => Override(tool)?.RequiresApproval ?? approval switch
     {
         ApprovalMode.Destructive => tool.Destructive,
         ApprovalMode.Mutating => !tool.ReadOnly,
         _ => false
-    });
+    };
 
     /// <summary>The tool as handed to the agent: approval-gated when required.</summary>
     public AITool ToAgentTool(ToolDescriptor tool) =>

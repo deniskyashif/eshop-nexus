@@ -10,6 +10,8 @@ with end-to-end user identity and durable, long-running order fulfillment.
 - Per-user and per-role tool visibility
 - A durable fulfillment saga (RabbitMQ transport, PostgreSQL persistence and NServiceBus outbox) that continues after the user's session ends
 - A human approval step handed from one user to another
+- A bounded context with its own agent behind a tool, which asks the user a question through MCP elicitation
+- A learning mode: ask the chat how the system works
 
 ## Quick start
 
@@ -153,7 +155,14 @@ As **Bob**:
 3. *"Log that Noah asked for an email when the laptop ships."*
 4. *"Show Noah's profile."*
 
-### 7. What am I allowed to do?
+### 7. What was Emma promised?
+
+1. As **Bob**: *"What compensation was Emma promised for ORD-8472, if any?"*
+2. The Customer service asks whether to investigate a refund, goodwill points or both. Pick one.
+3. Its own agent searches Emma's calls, emails and chats. Expect 100 goodwill points promised on call `CALL-2031`,
+   and a refund that Emma asked for but nobody promised.
+
+### 8. What am I allowed to do?
 
 - As **Dave**: *"Give me a business overview."*, then *"Cancel ORD-8472."*
 - As **Carol**: *"List all customers."*
@@ -182,3 +191,5 @@ No model? See the [model-free tests](doc/walkthroughs/durable-fulfillment.md#tes
 [Durable fulfillment](doc/walkthroughs/durable-fulfillment.md) ·
 [Configuration, auth and APIs](src/README.md) ·
 [Process model](doc/processes/fulfillment.bpmn) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs)
+
+To rebuild the project with a coding agent on a stack of your choice, give it [doc/SPEC.md](doc/SPEC.md).

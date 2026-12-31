@@ -31,10 +31,6 @@ dt { color: var(--ink); }
 dd { margin: 0; text-align: right; font-weight: 700; word-break: break-word; }
 .note { margin: 0; font-size: .78rem; color: var(--muted); }
 .question { margin: 4px 0 0; line-height: 1.5; }
-.error {
-  font-size: .82rem; color: var(--bad); padding: 6px 10px; border-radius: 8px;
-  background: var(--bad-soft); border: 1.5px solid var(--bad);
-}
 
 .actions, .options, .free { display: flex; flex-wrap: wrap; gap: 10px; }
 .actions { justify-content: flex-end; }

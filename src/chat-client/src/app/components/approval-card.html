@@ -44,7 +44,6 @@
       </div>
       @if (q.decided) { <span class="state">Answered</span> }
     </div>
-    @if (q.error) { <div class="error">{{ q.error }}</div> }
     <p class="question">{{ q.question }}</p>
     @if (!q.decided) {
       @if (q.options.length) {

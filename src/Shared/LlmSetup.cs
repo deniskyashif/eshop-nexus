@@ -5,7 +5,7 @@ using System.ClientModel;
 
 #pragma warning disable OPENAI001 // The Responses API is still marked experimental in the OpenAI SDK.
 
-namespace EShop.Orchestrator;
+namespace EShop.Nexus;
 
 /// <summary>Creates the chat client for OpenAI or Azure OpenAI, both through the Responses API.</summary>
 public static class LlmSetup
@@ -19,7 +19,7 @@ public static class LlmSetup
             new OpenAIClientOptions
             {
                 Endpoint = new Uri(endpoint),
-                NetworkTimeout = NexusAgent.RequestTimeout
+                NetworkTimeout = TimeSpan.FromMinutes(5)
             });
 
         // GPT-6.2 accepts function tools only on the Responses API, and rejects reasoning effort "none".

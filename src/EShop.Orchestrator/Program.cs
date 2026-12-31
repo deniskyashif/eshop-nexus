@@ -61,17 +61,15 @@ await using var registry = await ToolRegistry.ConnectAsync(
 var access = new ToolAccessProvider(auth, app.Services.GetService<IDownstreamTokenProvider>(),
     app.Services.GetRequiredService<IHttpContextAccessor>(), registry, app.Logger);
 
-// Learning mode: read-only Guide_ tools that explain the PoC (docs, live catalog, access, code map). Guide:Enabled.
-var guide = config.GetValue("Guide:Enabled", true)
-    ? new GuideTools(
+// Learning mode: read-only Guide_ tools that explain the PoC (docs, live catalog, access, code map).
+var guide = new GuideTools(
         registry,
         new ToolPolicy(config),
         config.GetSection("Tools:Selection").Get<ToolSelectionOptions>() ?? new(),
         new GuideDocs(Path.Combine(AppContext.BaseDirectory, config["Guide:Docs"] ?? "Guide/docs")),
         llmName,
         auth.Mode.ToString(),
-        access)
-    : null;
+        access);
 
 // One shared MAF agent; each chat session holds its own AgentSession (conversation history).
 var agent = NexusAgent.Create(
@@ -83,7 +81,7 @@ var agent = NexusAgent.Create(
     guide);
 var sessionConnection = config.GetConnectionString("eshop")
     ?? throw new InvalidOperationException("The session database connection string is missing.");
-var sessions = new SessionStore(sessionConnection, agent, registry);
+var sessions = new SessionStore(sessionConnection, agent);
 await sessions.InitializeAsync(startupTimeout.Token);
 
 app.MapAuthApi(auth);

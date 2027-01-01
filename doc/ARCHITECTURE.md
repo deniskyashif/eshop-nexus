@@ -105,6 +105,7 @@ sequenceDiagram
 - **[Chat Session](./walkthroughs/chat-session.md)** — Complete walkthrough: session setup, tool selection, agent reasoning, MCP execution, pause points
 - **[Authentication & Authorization](./walkthroughs/auth.md)** — Token exchange (OBO), role checking, Entra vs Development modes
 - **[Durable Fulfillment](./walkthroughs/durable-fulfillment.md)** — The Aspire setup, the delayed-desk scenario and the fulfillment saga
+- **[Long-running Processes](./processes/README.md)** — BPMN diagrams of the fulfillment saga and the stock hold, linked to the code
 
 ## Code Layout
 

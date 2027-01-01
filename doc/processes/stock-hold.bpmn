@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+    id="StockHoldModel" targetNamespace="urn:eshop:stockhold">
+  <process id="StockHold" name="Hold stock for an order" isExecutable="false">
+    <startEvent id="Requested" name="Hold requested"><messageEventDefinition id="Requested_d"/></startEvent>
+    <exclusiveGateway id="Possible" name="Can hold?"/>
+    <serviceTask id="Reserve" name="Reserve stock and schedule expiry (Held)"/>
+    <eventBasedGateway id="Wait" name="Wait"/>
+    <intermediateCatchEvent id="ConfirmMsg" name="Confirm"><messageEventDefinition id="ConfirmMsg_d"/></intermediateCatchEvent>
+    <exclusiveGateway id="InTime" name="Before expiry?"/>
+    <eventBasedGateway id="Confirmed" name="Confirmed"/>
+    <intermediateCatchEvent id="Shipped" name="Order dispatched"><messageEventDefinition id="Shipped_d"/></intermediateCatchEvent>
+    <endEvent id="Consumed" name="Consumed"/>
+    <intermediateCatchEvent id="ReleaseMsg" name="Release requested"><messageEventDefinition id="ReleaseMsg_d"/></intermediateCatchEvent>
+    <intermediateCatchEvent id="Timer" name="Expiry reached"><timerEventDefinition id="Timer_d"/></intermediateCatchEvent>
+    <intermediateCatchEvent id="CancelHeld" name="Order cancelled"><messageEventDefinition id="CancelHeld_d"/></intermediateCatchEvent>
+    <intermediateCatchEvent id="CancelConfirmed" name="Order cancelled"><messageEventDefinition id="CancelConfirmed_d"/></intermediateCatchEvent>
+    <serviceTask id="Free" name="Return units to stock (Released)"/>
+    <endEvent id="Released" name="Released"/>
+    <endEvent id="Refused" name="Not held"/>
+    <sequenceFlow id="f0" sourceRef="Requested" targetRef="Possible" name=""/>
+    <sequenceFlow id="f1" sourceRef="Possible" targetRef="Reserve" name="Yes"/>
+    <sequenceFlow id="f2" sourceRef="Possible" targetRef="Refused" name="No"/>
+    <sequenceFlow id="f3" sourceRef="Reserve" targetRef="Wait" name=""/>
+    <sequenceFlow id="f4" sourceRef="Wait" targetRef="ConfirmMsg" name=""/>
+    <sequenceFlow id="f5" sourceRef="ConfirmMsg" targetRef="InTime" name=""/>
+    <sequenceFlow id="f6" sourceRef="InTime" targetRef="Confirmed" name="Yes"/>
+    <sequenceFlow id="f7" sourceRef="InTime" targetRef="Free" name="No"/>
+    <sequenceFlow id="f8" sourceRef="Confirmed" targetRef="Shipped" name=""/>
+    <sequenceFlow id="f9" sourceRef="Shipped" targetRef="Consumed" name=""/>
+    <sequenceFlow id="f10" sourceRef="Confirmed" targetRef="CancelConfirmed" name=""/>
+    <sequenceFlow id="f11" sourceRef="CancelConfirmed" targetRef="Free" name=""/>
+    <sequenceFlow id="f12" sourceRef="Wait" targetRef="ReleaseMsg" name=""/>
+    <sequenceFlow id="f13" sourceRef="Wait" targetRef="Timer" name=""/>
+    <sequenceFlow id="f14" sourceRef="Wait" targetRef="CancelHeld" name=""/>
+    <sequenceFlow id="f15" sourceRef="ReleaseMsg" targetRef="Free" name=""/>
+    <sequenceFlow id="f16" sourceRef="Timer" targetRef="Free" name=""/>
+    <sequenceFlow id="f17" sourceRef="CancelHeld" targetRef="Free" name=""/>
+    <sequenceFlow id="f18" sourceRef="Free" targetRef="Released" name=""/>
+  </process>
+  <bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="StockHold">
+    <bpmndi:BPMNShape id="Requested_s" bpmnElement="Requested"><dc:Bounds x="42.0" y="182.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="0" y="222.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Possible_s" bpmnElement="Possible" isMarkerVisible="true"><dc:Bounds x="145.0" y="175.0" width="50" height="50"/><bpmndi:BPMNLabel><dc:Bounds x="180" y="232" width="70" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Reserve_s" bpmnElement="Reserve"><dc:Bounds x="240.0" y="160.0" width="140" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Wait_s" bpmnElement="Wait"><dc:Bounds x="425.0" y="175.0" width="50" height="50"/><bpmndi:BPMNLabel><dc:Bounds x="460" y="232" width="40" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ConfirmMsg_s" bpmnElement="ConfirmMsg"><dc:Bounds x="542.0" y="182.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="500" y="222.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="InTime_s" bpmnElement="InTime" isMarkerVisible="true"><dc:Bounds x="645.0" y="175.0" width="50" height="50"/><bpmndi:BPMNLabel><dc:Bounds x="680" y="232" width="90" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Confirmed_s" bpmnElement="Confirmed"><dc:Bounds x="805.0" y="175.0" width="50" height="50"/><bpmndi:BPMNLabel><dc:Bounds x="840" y="232" width="70" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Shipped_s" bpmnElement="Shipped"><dc:Bounds x="942.0" y="182.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="900" y="222.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Consumed_s" bpmnElement="Consumed"><dc:Bounds x="1072.0" y="182.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="1030" y="222.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ReleaseMsg_s" bpmnElement="ReleaseMsg"><dc:Bounds x="542.0" y="292.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="500" y="332.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Timer_s" bpmnElement="Timer"><dc:Bounds x="542.0" y="382.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="500" y="422.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="CancelHeld_s" bpmnElement="CancelHeld"><dc:Bounds x="542.0" y="472.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="500" y="512.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="CancelConfirmed_s" bpmnElement="CancelConfirmed"><dc:Bounds x="812.0" y="292.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="850" y="296" width="100" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Free_s" bpmnElement="Free"><dc:Bounds x="760.0" y="360.0" width="140" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Released_s" bpmnElement="Released"><dc:Bounds x="942.0" y="382.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="900" y="422.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="Refused_s" bpmnElement="Refused"><dc:Bounds x="152.0" y="292.0" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="110" y="332.0" width="120" height="28"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f0_e" bpmnElement="f0"><di:waypoint x="78" y="200"/><di:waypoint x="145" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f1_e" bpmnElement="f1"><di:waypoint x="195" y="200"/><di:waypoint x="240" y="200"/><bpmndi:BPMNLabel><dc:Bounds x="206" y="182" width="30" height="14"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_e" bpmnElement="f2"><di:waypoint x="170" y="225"/><di:waypoint x="170" y="292"/><bpmndi:BPMNLabel><dc:Bounds x="178" y="265" width="30" height="14"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_e" bpmnElement="f3"><di:waypoint x="380" y="200"/><di:waypoint x="425" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_e" bpmnElement="f4"><di:waypoint x="475" y="200"/><di:waypoint x="542" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_e" bpmnElement="f5"><di:waypoint x="578" y="200"/><di:waypoint x="645" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_e" bpmnElement="f6"><di:waypoint x="695" y="200"/><di:waypoint x="805" y="200"/><bpmndi:BPMNLabel><dc:Bounds x="710" y="182" width="30" height="14"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_e" bpmnElement="f7"><di:waypoint x="670" y="225"/><di:waypoint x="670" y="380"/><di:waypoint x="760" y="380"/><bpmndi:BPMNLabel><dc:Bounds x="678" y="285" width="30" height="14"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_e" bpmnElement="f8"><di:waypoint x="855" y="200"/><di:waypoint x="942" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_e" bpmnElement="f9"><di:waypoint x="978" y="200"/><di:waypoint x="1072" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f10_e" bpmnElement="f10"><di:waypoint x="830" y="225"/><di:waypoint x="830" y="292"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f11_e" bpmnElement="f11"><di:waypoint x="830" y="328"/><di:waypoint x="830" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f12_e" bpmnElement="f12"><di:waypoint x="450" y="225"/><di:waypoint x="450" y="310"/><di:waypoint x="542" y="310"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f13_e" bpmnElement="f13"><di:waypoint x="450" y="225"/><di:waypoint x="450" y="400"/><di:waypoint x="542" y="400"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f14_e" bpmnElement="f14"><di:waypoint x="450" y="225"/><di:waypoint x="450" y="490"/><di:waypoint x="542" y="490"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f15_e" bpmnElement="f15"><di:waypoint x="578" y="310"/><di:waypoint x="730" y="310"/><di:waypoint x="730" y="400"/><di:waypoint x="760" y="400"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f16_e" bpmnElement="f16"><di:waypoint x="578" y="400"/><di:waypoint x="760" y="400"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f17_e" bpmnElement="f17"><di:waypoint x="578" y="490"/><di:waypoint x="830" y="490"/><di:waypoint x="830" y="440"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f18_e" bpmnElement="f18"><di:waypoint x="900" y="400"/><di:waypoint x="942" y="400"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

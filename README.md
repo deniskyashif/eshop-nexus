@@ -203,5 +203,5 @@ No model? See the [model-free tests](doc/walkthroughs/durable-fulfillment.md#tes
 [Authentication](doc/walkthroughs/auth.md) ·
 [Durable fulfillment](doc/walkthroughs/durable-fulfillment.md) ·
 [Configuration, auth and APIs](src/README.md) ·
-[Process model](doc/processes/fulfillment.bpmn) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs) ·
+[Process diagrams](doc/processes/README.md) · [Saga](src/EShop.Fulfillment/FulfillOrderSaga.cs) ·
 [Specification](doc/SPEC.md)

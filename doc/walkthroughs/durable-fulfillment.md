@@ -129,7 +129,7 @@ Cancelling an order before dispatch publishes `OrderCancelled` to Inventory and 
 - **Inventory** (`5101`) owns reservations and quantity changes. A terminal order marker handles cancellation
   before reservation. An independent delayed command releases an unconfirmed hold even if Fulfillment is down.
 - **Fulfillment** (`5104`) runs the [saga](../../src/EShop.Fulfillment/FulfillOrderSaga.cs) and owns its
-  persistent status and pending work. The [BPMN model](../processes/fulfillment.bpmn) documents the business
+  persistent status and pending work. The [process diagrams](../processes/README.md) show the business
   decisions. `OrderId` correlates the saga; `OfferId` identifies the decision. The projection survives saga
   completion. Fulfillment publishes an event when an offer starts or stops awaiting a decision; the orchestrator
   relays `WorkChanged` over SignalR.

@@ -19,8 +19,14 @@ interface Offer {
   imports: [DatePipe],
   template: `
     @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
-    @if (pending().length) { <h2>Work inbox ({{ pending().length }})</h2> }
-    @for (offer of pending(); track offer.offerId) {
+    @if (pending().length) {
+      <h2>
+        <button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+          Work inbox ({{ pending().length }}) {{ open() ? '▾' : '▸' }}
+        </button>
+      </h2>
+    }
+    @for (offer of open() ? pending() : []; track offer.offerId) {
       <section class="glass" aria-live="polite">
         <header>
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"
@@ -50,9 +56,15 @@ interface Offer {
     }
   `,
   styles: `
-    :host { display: flex; flex-direction: column; gap: 16px; }
-    h2 { margin: 0; font-size: 1rem; }
-    section { padding-bottom: 16px; animation: rise .2s ease-out; }
+    :host {
+      display: flex; flex-direction: column; gap: 16px; flex: none; max-height: 45%; overflow-y: auto;
+      padding: 0 22px;
+    }
+    h2, .notice { flex: none; }
+    h2 { margin: 0; padding-top: 12px; font-size: 1rem; }
+    h2 button { padding: 0; font-weight: 700; }
+    section { flex: none; padding-bottom: 16px; animation: rise .2s ease-out; }
+    section:last-child { margin-bottom: 8px; }
     header {
       display: flex; align-items: center; gap: 12px; padding: 12px 18px 10px; font-size: 1.1rem;
       border-bottom: var(--stroke) solid var(--ink);
@@ -71,6 +83,7 @@ export class WorkInbox {
   private reload = new Subject<void>();
   pending = signal<Offer[]>([]);
   saving = signal(false);
+  open = signal(true);
   notice = signal('');
   investigate = output<{ prompt: string; investigationOnly: true }>();
 
@@ -91,6 +104,7 @@ export class WorkInbox {
   }
 
   ask(offer: Offer) {
+    this.open.set(false); // Make room for the answer.
     const deadline = offer.requestedDeliveryBy
       ? ` by ${formatDate(offer.requestedDeliveryBy, 'EEE, MMM d', 'en-US')}`
       : '';

@@ -41,10 +41,10 @@
       <button type="button" class="btn btn-ghost" (click)="endInvestigation()">End investigation</button>
     </div>
   }
+  @if (hasInbox()) {
+    <app-work-inbox (investigate)="startInvestigation($event.prompt)" />
+  }
   <main #scroller>
-    @if (hasInbox()) {
-      <app-work-inbox (investigate)="startInvestigation($event.prompt)" />
-    }
     @if (messages().length === 0 && !busy()) {
       <app-starter-chips [servers]="info()?.servers" [userName]="auth.user()?.name ?? null" (pick)="pickStarter($event)" />
     }

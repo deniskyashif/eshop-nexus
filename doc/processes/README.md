@@ -1,6 +1,7 @@
 # Long-running processes
 
 These processes wait for messages, people or timers, and survive restarts while PostgreSQL and RabbitMQ keep running.
+Each swimlane shows who takes the step, and dashed arrows are messages.
 Click a diagram to open it full size. In the opened SVG file, click an element to jump to its code or to the other
 process. GitHub's preview doesn't follow links inside images, so use the tables there.
 
@@ -11,9 +12,9 @@ process. GitHub's preview doesn't follow links inside images, so use the tables 
 
 ## Fulfill an order
 
-[![BPMN diagram of order fulfillment](fulfillment.svg)](fulfillment.svg)
+[![Swimlane diagram of order fulfillment](fulfillment.svg)](fulfillment.svg)
 
-[Model](fulfillment.bpmn) · [Saga](../../src/EShop.Fulfillment/FulfillOrderSaga.cs) ·
+[Saga](../../src/EShop.Fulfillment/FulfillOrderSaga.cs) ·
 [Demo](../walkthroughs/durable-fulfillment.md) · Next: [Hold stock](#hold-stock)
 
 | Step | Stage | Code |
@@ -33,9 +34,9 @@ A warehouse that can't meet the requested delivery date is skipped without a hol
 
 ## Hold stock
 
-[![BPMN diagram of a stock hold](stock-hold.svg)](stock-hold.svg)
+[![Swimlane diagram of a stock hold](stock-hold.svg)](stock-hold.svg)
 
-[Model](stock-hold.bpmn) · [Handlers](../../src/EShop.Inventory/Reservations.cs) ·
+[Handlers](../../src/EShop.Inventory/Reservations.cs) ·
 Previous: [Fulfill an order](#fulfill-an-order)
 
 | Step | Code |
@@ -48,12 +49,5 @@ Previous: [Fulfill an order](#fulfill-an-order)
 
 ## Changing a diagram
 
-Edit the `.bpmn` file in a BPMN modeler, then render the SVG files from the repository root:
-
-```sh
-node doc/processes/render.mjs
-```
-
-The script needs Node.js and downloads `bpmn-to-image` with a headless browser. If that browser doesn't start, set
-`PUPPETEER_EXECUTABLE_PATH` to an installed Chrome. Links to code use line numbers, so update them in the script and
-this page when the code moves.
+The SVG files are the source, so edit them directly. Links to code use line numbers, so update them in the SVG files
+and this page when the code moves.

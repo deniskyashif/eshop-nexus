@@ -111,6 +111,10 @@ To delete the app registrations, demo users, local settings and client secret, s
 Type the quoted prompts in the workbench, and confirm each change the agent proposes. The wording doesn't have to
 match, and replies vary by model.
 
+Scenarios 1–5 run a long-running process. To follow along, see the diagrams for
+[order fulfillment](doc/processes/README.md#fulfill-an-order) and
+[stock holds](doc/processes/README.md#hold-stock).
+
 | User | Role | Can change |
 |---|---|---|
 | **Alice Manager** | Store Manager | Everything, including shipping expense approvals |
@@ -195,7 +199,7 @@ No model? See the [model-free tests](doc/walkthroughs/durable-fulfillment.md#tes
 | `src/EShop.Orders`, `EShop.Inventory`, `EShop.Customer` | Domain services (MCP + REST) |
 | `src/EShop.Fulfillment` | Durable fulfillment saga |
 | `src/chat-client` | Angular workbench |
-| `doc/` | Architecture, walkthroughs, BPMN process models |
+| `doc/` | Architecture, walkthroughs, process diagrams |
 
 ## Documentation
 

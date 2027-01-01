@@ -54,7 +54,6 @@ An AI agent that helps staff of a small shop work across four bounded contexts. 
 4. A durable fulfillment process that continues after the user leaves
 5. A manager's decision in a work inbox, without a model
 6. An agent behind a tool that asks the user a question (MCP elicitation)
-7. Learning mode: the chat explains how the system works
 
 | Process | Port | Owns | Exposes |
 |---|---|---|---|
@@ -294,20 +293,6 @@ Chat request: `{prompt, sessionId?, approval?: {requestId, approved}, input?: {r
 The Work API never involves a model. A SignalR-style push at `/work-updates` sends `WorkChanged` with no data when an
 offer is requested or closed. Any push technology is fine; clients also poll every 15 seconds.
 
-### Learning mode
-
-Always on. Read-only tools inside the orchestrator, named `Guide_*`, available to every user without a role and offered
-when the request is about the system itself:
-
-| Tool | Answers from |
-|---|---|
-| `Guide_ListTopics`, `Guide_ReadTopic`, `Guide_SearchDocs` | The architecture and walkthrough documents you write |
-| `Guide_DescribeSystem`, `Guide_DescribeTool` | The live tool catalog, roles and policy |
-| `Guide_ExplainMyAccess` | The user's roles and what they are missing |
-| `Guide_FindCode` | A curated map from concepts to files and symbols |
-
-Its prompt says to answer only from these results and cite files.
-
 ### Model settings
 
 `Llm:Endpoint` (optional), `Llm:Model`, `Llm:ApiKey`, for the orchestrator and Customer. Keys come from a secret store
@@ -332,8 +317,8 @@ Finish and check each phase before the next. Write tests in the chosen stack as 
 3. Authentication and roles. *Check: each role's allowed and denied calls, on REST and MCP.*
 4. Orchestrator: tools, selection, skills, confirmation, elicitation, sessions, chat and work APIs. *Check with a fake
    model that returns scripted tool calls, so tests are free and repeatable.*
-5. Learning mode and workbench. *Check: the user scenarios below, in a browser.*
-6. README, architecture and walkthrough documents (learning mode reads them).
+5. Workbench. *Check: the user scenarios below, in a browser.*
+6. README, architecture and walkthrough documents.
 
 Report what you verified and what you could not. Don't claim a check passed unless you ran it.
 
@@ -368,4 +353,3 @@ Report what you verified and what you could not. Don't claim a check passed unle
 4. Bob asks what Emma was promised, answers the question, and learns of 100 points promised on `CALL-2031` and a refund
    that was only asked for.
 5. Carol asks for customers and is told which role she lacks.
-6. Anyone asks "How does fulfillment work?" and gets an answer citing the documents and code.

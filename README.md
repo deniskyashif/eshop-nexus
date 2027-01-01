@@ -1,11 +1,12 @@
 # eShop.Nexus
 
-A proof of concept of an AI agent that coordinates several .NET 10 services over MCP,
+An AI agent that coordinates several application services over MCP,
 with end-to-end user identity and durable, long-running order fulfillment.
 
 ![The workbench: a support agent asks about a damaged desk and gets replacement options](doc/images/workbench.png)
 
-*One question, answered using the Orders, Fulfillment and Inventory services.*
+> **Read this first:** [Anatomy of an Orchestrator Agent](https://deniskyashif.com/2027/01/01/anatomy-of-an-orchestrator-agent/)
+> explains the problem this project addresses and the design behind it. Check it out before working on the demo.
 
 You can use it in two ways:
 
@@ -22,7 +23,6 @@ You can use it in two ways:
 - A durable fulfillment saga (RabbitMQ transport, PostgreSQL persistence and NServiceBus outbox) that continues after the user's session ends
 - A human approval step handed from one user to another
 - A bounded context with its own agent behind a tool, which asks the user a question through MCP elicitation
-- A learning mode: ask the chat how the system works
 
 ## Quick start
 

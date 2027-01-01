@@ -22,7 +22,3 @@ kbd {
 .starter:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-sm); }
 .edit { color: var(--faint); font-size: .8rem; }
 .none { color: var(--faint); }
-.learn-title { margin-top: 22px; color: var(--ink); font-size: .85rem; font-weight: 700; }
-.learn-title span { color: var(--muted); font-weight: 400; }
-.chips.learn { margin-top: 6px; }
-.chips.learn .starter { border-style: dashed; }

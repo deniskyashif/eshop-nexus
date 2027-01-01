@@ -16,16 +16,4 @@
       <p class="none">No tools are available for your roles yet.</p>
     }
   </div>
-  @if (learn().length) {
-    <p class="learn-title">Learn how this PoC works <span>· or type <kbd>/explain</kbd></span></p>
-    <div class="chips learn">
-      @for (s of learn(); track s.label) {
-        <button type="button" class="starter" (click)="pick.emit(s)">
-          <span class="icon" aria-hidden="true">{{ s.icon }}</span>
-          <span>{{ s.label }}</span>
-          @if (!s.send) { <span class="edit" title="Opens in the input for you to complete">✎</span> }
-        </button>
-      }
-    </div>
-  }
 </section>

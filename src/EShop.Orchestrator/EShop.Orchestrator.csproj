@@ -26,8 +26,6 @@
     <ProjectReference Include="../EShop.ServiceDefaults/EShop.ServiceDefaults.csproj" />
     <ProjectReference Include="../EShop.Contracts/EShop.Contracts.csproj" />
     <None Update="Skills/**/*.md" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Learning mode (Guide_ tools) reads the design docs at runtime. -->
-    <None Include="../../doc/ARCHITECTURE.md;../../doc/walkthroughs/*.md" Link="Guide/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

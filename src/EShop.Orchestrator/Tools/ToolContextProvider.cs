@@ -1,6 +1,5 @@
 using System.Text;
 using EShop.Orchestrator.Auth;
-using EShop.Orchestrator.Guide;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -12,7 +11,7 @@ namespace EShop.Orchestrator.Tools;
 /// so new servers, workflows and skills need no orchestrator code changes.
 /// </summary>
 public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry registry, ToolPolicy policy,
-    ToolAccessProvider? accessProvider = null, GuideTools? guide = null)
+    ToolAccessProvider? accessProvider = null)
     // Read the whole conversation (not only the new input) so earlier tool calls keep their tools available.
     : AIContextProvider(provideInputMessageFilter: messages => messages)
 {
@@ -67,21 +66,13 @@ public sealed class ToolContextProvider(ToolSelector selector, ToolRegistry regi
 
         var tools = AgentTools();
 
-        // Learning mode: read-only Guide_ tools for everyone, offered when the request is about the system itself.
-        var learning = guide is not null
-            && (GuideTools.IsLearningRequest(query)
-                || recent.Any(name => name.StartsWith(GuideTools.Prefix, StringComparison.Ordinal)));
-
         return new AIContext
         {
-            Tools = [
-                .. selection.Tools.Select(tool => tools[tool.Name]),
-                .. learning ? guide!.Tools : []],
+            Tools = [.. selection.Tools.Select(tool => tools[tool.Name])],
             // Deadlines such as "before Monday" only mean something relative to today.
             Instructions = $"Today is {DateTime.UtcNow:dddd, yyyy-MM-dd}.\n"
                 + PermissionGuidance(access, denied, blockedSkills)
                 + Guidance(selection)
-                + (learning ? GuideTools.Instructions : "")
                 + (investigationOnly
                     ? "## Interaction mode\nThis is a read-only investigation. Do not change business state.\n"
                     : "")

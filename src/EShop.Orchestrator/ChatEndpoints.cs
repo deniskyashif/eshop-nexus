@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using EShop.Nexus;
 using EShop.Orchestrator.Auth;
-using EShop.Orchestrator.Guide;
 using EShop.Orchestrator.Tools;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -41,8 +40,7 @@ public static partial class ChatEndpoints
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public static void MapChatApi(this IEndpointRouteBuilder app, SessionStore sessions,
-        string llmName, ToolRegistry registry, ToolAccessProvider access, AuthSettings auth, ILogger logger,
-        GuideTools? guide = null)
+        string llmName, ToolRegistry registry, ToolAccessProvider access, AuthSettings auth, ILogger logger)
     {
         var api = app.MapGroup("/api");
         if (auth.Enabled)
@@ -50,7 +48,6 @@ public static partial class ChatEndpoints
         api.AddEndpointFilter((context, next) => ResolveSession(context, next, sessions));
 
         // Tool names per MCP server that the current user may use, read live so list changes show up.
-        // The orchestrator-local Guide tools (learning mode) are listed as their own group.
         api.MapGet("/info", async (CancellationToken cancellationToken) =>
         {
             var userAccess = await access.GetAsync(cancellationToken);
@@ -60,8 +57,6 @@ public static partial class ChatEndpoints
                     .Where(tool => userAccess.Allows(tool, registry))
                     .Select(tool => tool.LocalName)
                     .ToArray());
-            if (guide is not null)
-                servers["Guide"] = [.. guide.LocalNames];
             return new
             {
                 backend = llmName,

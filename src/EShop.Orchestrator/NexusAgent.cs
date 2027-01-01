@@ -1,5 +1,4 @@
 using EShop.Orchestrator.Auth;
-using EShop.Orchestrator.Guide;
 using EShop.Orchestrator.Tools;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -45,7 +44,7 @@ public static class NexusAgent
     /// Wires the agent to the tool catalog using the <c>Tools:Selection</c> and <c>Agent:Skills</c> settings.
     /// </summary>
     public static AIAgent Create(IChatClient chatClient, IConfiguration config, ToolRegistry registry, ILoggerFactory loggerFactory,
-        ToolAccessProvider? access = null, GuideTools? guide = null)
+        ToolAccessProvider? access = null)
     {
         var policy = new ToolPolicy(config);
         var selection = config.GetSection("Tools:Selection").Get<ToolSelectionOptions>() ?? new();
@@ -54,8 +53,7 @@ public static class NexusAgent
             new ToolSelector(registry, policy, skills, selection),
             registry,
             policy,
-            access,
-            guide);
+            access);
 
         return new ChatClientAgent(
             chatClient.AsBuilder().UseLogging(loggerFactory).Build(),

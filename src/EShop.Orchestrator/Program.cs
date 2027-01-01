@@ -1,6 +1,5 @@
 using EShop.Orchestrator;
 using EShop.Orchestrator.Auth;
-using EShop.Orchestrator.Guide;
 using EShop.Orchestrator.Tools;
 using EShop.Nexus;
 
@@ -61,24 +60,13 @@ await using var registry = await ToolRegistry.ConnectAsync(
 var access = new ToolAccessProvider(auth, app.Services.GetService<IDownstreamTokenProvider>(),
     app.Services.GetRequiredService<IHttpContextAccessor>(), registry, app.Logger);
 
-// Learning mode: read-only Guide_ tools that explain the PoC (docs, live catalog, access, code map).
-var guide = new GuideTools(
-        registry,
-        new ToolPolicy(config),
-        config.GetSection("Tools:Selection").Get<ToolSelectionOptions>() ?? new(),
-        new GuideDocs(Path.Combine(AppContext.BaseDirectory, config["Guide:Docs"] ?? "Guide/docs")),
-        llmName,
-        auth.Mode.ToString(),
-        access);
-
 // One shared MAF agent; each chat session holds its own AgentSession (conversation history).
 var agent = NexusAgent.Create(
     chatClient,
     config,
     registry,
     app.Services.GetRequiredService<ILoggerFactory>(),
-    access,
-    guide);
+    access);
 var sessionConnection = config.GetConnectionString("eshop")
     ?? throw new InvalidOperationException("The session database connection string is missing.");
 var sessions = new SessionStore(sessionConnection, agent);
@@ -90,6 +78,6 @@ if (config["Mcp:Fulfillment"] is not null)
         auth,
         app.Services.GetService<IDownstreamTokenProvider>(),
         app.Services.GetRequiredService<IHttpClientFactory>());
-app.MapChatApi(sessions, llmName, registry, access, auth, app.Logger, guide);
+app.MapChatApi(sessions, llmName, registry, access, auth, app.Logger);
 
 await app.RunAsync();

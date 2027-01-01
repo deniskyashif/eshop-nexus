@@ -102,16 +102,6 @@ export const STARTERS: Starter[] = [
   { icon: '👥', label: 'List customers', prompt: 'List all customers.', tool: 'ListCustomers', send: true }
 ];
 
-/** Learning-mode prompts, answered by the orchestrator's read-only Guide_ tools (no role needed). */
-export const LEARN_STARTERS: Starter[] = [
-  { icon: '🧭', label: 'How does this PoC work?', prompt: 'Explain how this PoC works: give me a guided tour of the architecture.', tool: 'DescribeSystem', send: true },
-  { icon: '🔌', label: 'Which MCP servers and tools?', prompt: 'Which MCP servers are connected and what tools does each expose?', tool: 'DescribeSystem', send: true },
-  { icon: '🔐', label: 'What can I do, and why?', prompt: 'Explain my access: which tools can I use and which roles am I missing?', tool: 'ExplainMyAccess', send: true },
-  { icon: '🔁', label: 'How does a chat turn flow?', prompt: 'Explain how a chat request flows from the UI through the agent to the MCP servers.', tool: 'ReadTopic', send: true },
-  { icon: '🛒', label: 'How does fulfillment work?', prompt: 'Explain how the durable fulfillment saga works, including the hold and the approval.', tool: 'ReadTopic', send: true },
-  { icon: '🗺️', label: 'Where is it in the code?', prompt: 'Where in the code is ', tool: 'FindCode', send: false }
-];
-
 export type CommandAction = 'fill' | 'tools' | 'new';
 
 export interface Command { name: string; hint: string; action: CommandAction; prompt?: string; tool?: string; }
@@ -120,7 +110,6 @@ export const COMMANDS: Command[] = [
   { name: 'orders', hint: 'List orders', action: 'fill', prompt: 'Show me all orders.', tool: 'ListOrders' },
   { name: 'stock', hint: 'Check stock for a SKU', action: 'fill', prompt: 'Check the stock level for SKU ', tool: 'GetStockLevel' },
   { name: 'customer', hint: 'Look up a customer profile', action: 'fill', prompt: 'Show the profile for customer ', tool: 'GetCustomerProfile' },
-  { name: 'explain', hint: 'Learn how this PoC works (architecture, MCP, auth, code)', action: 'fill', prompt: 'Explain how this PoC works: ', tool: 'DescribeSystem' },
   { name: 'tools', hint: 'Open the tools drawer', action: 'tools' },
   { name: 'new', hint: 'Start a new chat', action: 'new' }
 ];

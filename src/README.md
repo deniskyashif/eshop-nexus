@@ -120,30 +120,6 @@ See the [scenarios](../README.md#try-it-scenarios), and the
 [delayed desk walkthrough](../doc/walkthroughs/durable-fulfillment.md#run-the-scenario) for what happens behind the
 first one.
 
-## Learning mode
-
-The chat can also explain how this PoC itself works: its architecture, how a chat turn flows, the MCP servers
-and tools, auth and roles, the fulfillment saga, and where each part is in the code. Ask in plain language,
-type `/explain`, or use the "Learn how this PoC works" chips. For example:
-
-- How does this PoC work? Give me a guided tour.
-- Which MCP servers are connected and what tools do they expose?
-- Why can't I cancel orders? / What roles does Orders_CancelOrder need?
-- How does the orchestrator choose which tools to offer? Where is that implemented?
-
-The orchestrator answers with seven read-only `Guide_*` tools (`EShop.Orchestrator/Guide/`). They run inside
-the orchestrator rather than on an MCP server, and every signed-in user can use them without a role:
-
-| Tool | Answers from |
-|---|---|
-| `Guide_ListTopics`, `Guide_ReadTopic`, `Guide_SearchDocs` | `doc/ARCHITECTURE.md` and the walkthroughs in `doc/walkthroughs/`, copied to `Guide/docs` at build time |
-| `Guide_DescribeSystem`, `Guide_DescribeTool` | The live tool catalog: servers, instructions, annotations, `_meta`, roles and approval policy |
-| `Guide_ExplainMyAccess` | The signed-in user's roles per server, and the roles they are missing |
-| `Guide_FindCode` | A curated map from concepts to files and symbols (`Guide/CodeMap.cs`) |
-
-The Guide tools are offered only when a request looks like a question about the system itself (keyword check
-in `GuideTools.IsLearningRequest`), so business requests are not affected. Learning mode is always on.
-
 ## APIs
 
 Each service exposes its tools at `/mcp` and the matching REST routes below.
